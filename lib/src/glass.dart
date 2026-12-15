@@ -394,7 +394,7 @@ class _GlassButtonState extends State<GlassButton> {
           width: base.width * scale,
           height: base.height * scale,
         );
-        if (visual.contains(mp.point)) {
+        if (visual.inflate(2).contains(mp.point)) {
           _proxFired = true;
           _activate();
         }
@@ -918,7 +918,7 @@ class _SegmentedSegmentState extends State<_SegmentedSegment> {
         // Визуальная граница сегмента с учётом морфы: момент, когда
         // она доходит до пальца, — момент активации вкладки.
         final base = _pressRect ?? rect;
-        final gate = math.exp(-(dist * dist) / (2 * 28.8 * 28.8));
+        final gate = math.exp(-(dist * dist) / (2 * 17.6 * 17.6));
         final amount = (mp.amount * gate).clamp(-0.25, 1.15);
         final center = base.center;
         final v = mp.point - center;
@@ -932,7 +932,7 @@ class _SegmentedSegmentState extends State<_SegmentedSegment> {
           width: base.width * scale,
           height: base.height * scale,
         );
-        if (visual.contains(mp.point)) {
+        if (visual.inflate(2).contains(mp.point)) {
           _proxFired = true;
           widget.onSelect();
         }
@@ -963,7 +963,7 @@ class _SegmentedSegmentState extends State<_SegmentedSegment> {
           child: MagneticMorph(
             maxShift: 3,
             scaleBoost: 0.10,
-            influence: 72,
+            influence: 44, // радиус притяжения вкладок меньше, чем у кнопок
             child: AnimatedContainer(
               duration: Motion.quick,
               curve: Curves.easeOut,

@@ -185,9 +185,11 @@ class _GlassSliderState extends State<GlassSlider> {
                     final dx = local.dx - thumbX;
                     final dy = local.dy - box.size.height / 2;
                     final dist2 = dx * dx + dy * dy;
-                    final gate = math.exp(-dist2 / (2 * 70 * 70));
+                    // Радиус притяжения ползунка мал: только когда палец
+                    // действительно рядом с ползунком (σ 34px, обрезка ~85px).
+                    final gate = math.exp(-dist2 / (2 * 34 * 34));
                     magAmount = (mp.amount * gate).clamp(0.0, 1.0);
-                    magOffset = (dx * 0.30 * magAmount).clamp(-10.0, 10.0);
+                    magOffset = (dx * 0.30 * magAmount).clamp(-7.0, 7.0);
                     magScale = 1 + 0.20 * magAmount;
                   }
                   return CustomPaint(

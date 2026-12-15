@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'glass.dart';
+
 /// Слияние объекта с краем прокручиваемого контейнера — «как вода»:
 /// объект у границы вьюпорта сплющивается в скруглённый прямоугольник,
 /// прижатый к краю (форма — его собственная видимая геометрия, никаких
@@ -20,6 +22,7 @@ class EdgeMergeClip extends StatefulWidget {
     this.axis = Axis.vertical,
     this.radius = 16,
     this.enabled = true,
+    this.borderColor,
   });
 
   final Widget child;
@@ -28,6 +31,9 @@ class EdgeMergeClip extends StatefulWidget {
   /// Базовый радиус углов объекта (его собственный скруглённый контур).
   final double radius;
   final bool enabled;
+
+  /// Цвет обводки по контуру слияния; по умолчанию — glassBorder палитры.
+  final Color? borderColor;
 
   @override
   State<EdgeMergeClip> createState() => _EdgeMergeClipState();
@@ -64,12 +70,30 @@ class _EdgeMergeClipState extends State<EdgeMergeClip> {
           axis: widget.axis,
           baseRadius: widget.radius,
         );
-        return ClipPath(
-          clipper: EdgeMergeClipper(
-            rect: eff.rect.shift(-itemOrigin),
-            radius: eff.radius,
-          ),
-          child: child,
+        final localRect = eff.rect.shift(-itemOrigin);
+        // Обводка по контуру слияния: на срезанном крае собственная
+        // обводка объекта клипится вместе с ним и пропадает — рисуем
+        // её по видимой (сплющенной) форме тем же цветом стекла.
+        final borderColor =
+            widget.borderColor ?? GlassScope.paletteOf(context).glassBorder;
+        return Stack(
+          children: [
+            ClipPath(
+              clipper: EdgeMergeClipper(rect: localRect, radius: eff.radius),
+              child: child,
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _EdgeBorderPainter(
+                    rect: localRect,
+                    radius: eff.radius,
+                    color: borderColor,
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -213,4 +237,38 @@ class EdgeMergeClipper extends CustomClipper<Path> {
   @override
   bool shouldReclip(EdgeMergeClipper old) =>
       old.rect != rect || old.radius != radius;
+}
+
+/// Обводка по видимому контуру слияния: собственная обводка объекта
+/// на срезанной стороне клипится вместе с ним, поэтому здесь контур
+/// перерисовывается той же обводкой по сплющенной форме.
+class _EdgeBorderPainter extends CustomPainter {
+  const _EdgeBorderPainter({
+    required this.rect,
+    required this.radius,
+    required this.color,
+  });
+
+  final Rect rect;
+  final double radius;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = rect.intersect(Offset.zero & size);
+    if (r.isEmpty || r.width <= 0 || r.height <= 0) return;
+    final rad = math.min(radius, math.min(r.width, r.height) / 2);
+    if (rad <= 0) return;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(r, Radius.circular(rad)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_EdgeBorderPainter old) =>
+      old.rect != rect || old.radius != radius || old.color != color;
 }
