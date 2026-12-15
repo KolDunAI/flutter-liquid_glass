@@ -308,6 +308,67 @@ class _GlassButtonState extends State<GlassButton> {
   bool _focus = false;
   bool _down = false;
 
+  // Проксимити-нажатие: указатель зажат рядом с кнопкой (не на ней).
+  bool _nearPressed = false;
+  bool _nearOutside = false;
+
+  @override
+  void initState() {
+    super.initState();
+    MagneticPointer.instance.revision.addListener(_onGlobalPointer);
+  }
+
+  @override
+  void dispose() {
+    MagneticPointer.instance.revision.removeListener(_onGlobalPointer);
+    super.dispose();
+  }
+
+  /// Палец/курсор рядом с кнопкой (≤24px от её границ): кнопка визуально
+  /// нажата и тянется к указателю (морфа снаружи). Если нажатие началось
+  /// ВНЕ кнопки, а отпущено всё ещё рядом — кнопка активируется:
+  /// целиться можно приблизительно, попадание не обязано быть пиксель-в-пиксель.
+  void _onGlobalPointer() {
+    if (!mounted) return;
+    final mp = MagneticPointer.instance;
+    if (!_enabled || !mp.hasPoint) {
+      if (_nearPressed) {
+        _nearPressed = false;
+        _nearOutside = false;
+        setState(() => _down = false);
+      }
+      return;
+    }
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    final dx = mp.point.dx < rect.left
+        ? rect.left - mp.point.dx
+        : (mp.point.dx > rect.right ? mp.point.dx - rect.right : 0.0);
+    final dy = mp.point.dy < rect.top
+        ? rect.top - mp.point.dy
+        : (mp.point.dy > rect.bottom ? mp.point.dy - rect.bottom : 0.0);
+    final dist = math.sqrt(dx * dx + dy * dy);
+    final near = dist <= 24;
+    if (mp.isDown && near) {
+      if (!_nearPressed) {
+        _nearPressed = true;
+        _nearOutside = dist > 0.5;
+        setState(() => _down = true);
+      } else if (!_down) {
+        setState(() => _down = true);
+      }
+    } else if (!mp.isDown && _nearPressed) {
+      final fire = _nearOutside && near;
+      _nearPressed = false;
+      _nearOutside = false;
+      setState(() => _down = false);
+      if (fire) _activate();
+    } else if (_nearPressed && mp.isDown && !near && _down) {
+      setState(() => _down = false);
+    }
+  }
+
   bool get _enabled => widget.onPressed != null;
 
   void _activate() => widget.onPressed?.call();
@@ -555,21 +616,10 @@ class _GlassButtonState extends State<GlassButton> {
       child: face,
     );
 
-    // Магнитная форма кнопки: контур у курсора/пальца/стилуса чуть
-    // расширяется гауссом, у края экрана сливается с границей.
-    // Анимацию ведёт глобальный MagneticPointer (один тикер).
-    // Магнитное притяжение кнопки: сдвигается к курсору/пальцу/стилусу
-    // и чуть растёт. Форму не деформируем (контур/клипы убраны полностью —
-    // ломали попадания). Отключённые кнопки не притягиваются.
-    face = MagneticMorph(
-      maxShift: 6,
-      scaleBoost: 0.07,
-      influence: 90,
-      enabled: !light && _enabled,
-      child: face,
-    );
-
-    return Semantics(
+    // Магнитное притяжение — СНАРУЖИ кнопки (см. возврат ниже): форма
+    // не деформируется, трансформ стабилен и не перемонтирует дерево
+    // на середине нажатия. Проксимити-активация — _onGlobalPointer.
+    final Widget button = Semantics(
       button: true,
       enabled: _enabled,
       selected: widget.active,
@@ -620,6 +670,13 @@ class _GlassButtonState extends State<GlassButton> {
           ),
         ),
       ),
+    );
+    return MagneticMorph(
+      maxShift: 6,
+      scaleBoost: 0.07,
+      influence: 90,
+      enabled: !light && _enabled,
+      child: button,
     );
   }
 }

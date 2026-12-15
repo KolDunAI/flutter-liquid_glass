@@ -34,6 +34,9 @@ class MagneticPointer {
   bool _hasPoint = false;
   bool get hasPoint => _hasPoint;
 
+  /// Указатель сейчас зажат (палец/кнопка стилуса/мыши внизу).
+  bool get isDown => _phase == 2;
+
   /// 0 — нет указателя, 1 — hover, 2 — нажатие.
   int _phase = 0;
   double get _targetAmount => _phase == 2
@@ -246,8 +249,17 @@ class _MagneticMorphState extends State<MagneticMorph> {
       animation: mp.revision,
       child: widget.child,
       builder: (context, child) {
-        if (!mp.hasPoint || mp.amount.abs() < 0.003) return child!;
-        if (MediaQuery.disableAnimationsOf(context)) return child!;
+        // Трансформ присутствует ВСЕГДА (в покое — единичная матрица):
+        // структура дерева не переключается при активации, поэтому
+        // элемент не перемонтируется на середине нажатия и распознаватели
+        // жестов не теряются. Переключать plain↔Transform нельзя.
+        Widget identity() => Transform(
+          alignment: Alignment.center,
+          transform: Matrix4.identity(),
+          child: child,
+        );
+        if (!mp.hasPoint || mp.amount.abs() < 0.003) return identity();
+        if (MediaQuery.disableAnimationsOf(context)) return identity();
 
         final found = context.findRenderObject() as RenderBox?;
         if (found != null && found.hasSize) {
@@ -261,7 +273,7 @@ class _MagneticMorphState extends State<MagneticMorph> {
         }
         final size = _size;
         if (size == null || size.width <= 0 || size.height <= 0) {
-          return child!;
+          return identity();
         }
 
         // Гейт близости: далеко от указателя элемент не трогаем вообще.
@@ -274,11 +286,11 @@ class _MagneticMorphState extends State<MagneticMorph> {
         final dist2 = dx * dx + dy * dy;
         final inf = widget.influence;
         final gate = math.exp(-dist2 / (2 * inf * inf));
-        if (gate < 0.02) return child!;
+        if (gate < 0.02) return identity();
 
         // Небольшой отрицательный минимум — обратное «желе» при отпускании.
         final amount = (mp.amount * gate).clamp(-0.25, 1.15);
-        if (amount.abs() < 0.003) return child!;
+        if (amount.abs() < 0.003) return identity();
 
         // Сдвиг к указателю: пропорционален расстоянию от центра
         // (в центре кнопки тянуть некуда), с потолком maxShift.
