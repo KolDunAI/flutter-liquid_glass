@@ -37,6 +37,53 @@ class MagneticPointer {
   /// Указатель сейчас зажат (палец/кнопка стилуса/мыши внизу).
   bool get isDown => _phase == 2;
 
+  // Реестр морф-элементов для выбора ближайшего к указателю: ближайший
+  // магнитится сильнее и растёт больше остальных (winner-take-all),
+  // остальные лишь слегка подтягиваются. Прямоугольники докладывают
+  // сами MagneticMorph при каждом билде; ближайший пересчитывается
+  // в тике до уведомления слушателей.
+  final Map<Object, Rect> _morphRects = {};
+  Object? _nearestKey;
+  double _nearestDistance = double.infinity;
+
+  Object? get nearestKey => _nearestKey;
+  double get nearestDistance => _nearestDistance;
+
+  void reportMorph(Object key, Rect globalRect) {
+    _morphRects[key] = globalRect;
+  }
+
+  void unregisterMorph(Object key) {
+    _morphRects.remove(key);
+    if (identical(_nearestKey, key)) {
+      _nearestKey = null;
+      _nearestDistance = double.infinity;
+    }
+  }
+
+  void _recomputeNearest() {
+    var best = double.infinity;
+    Object? bestKey;
+    for (final e in _morphRects.entries) {
+      final r = e.value;
+      final dx = targetPoint.dx < r.left
+          ? r.left - targetPoint.dx
+          : (targetPoint.dx > r.right ? targetPoint.dx - r.right : 0.0);
+      final dy = targetPoint.dy < r.top
+          ? r.top - targetPoint.dy
+          : (targetPoint.dy > r.bottom ? targetPoint.dy - r.bottom : 0.0);
+      final d2 = dx * dx + dy * dy;
+      if (d2 < best) {
+        best = d2;
+        bestKey = e.key;
+      }
+    }
+    _nearestKey = bestKey;
+    _nearestDistance = best == double.infinity
+        ? double.infinity
+        : math.sqrt(best);
+  }
+
   /// 0 — нет указателя, 1 — hover, 2 — нажатие.
   int _phase = 0;
   double get _targetAmount => _phase == 2
@@ -52,6 +99,7 @@ class MagneticPointer {
   void down(Offset global) {
     _phase = 2;
     targetPoint = global;
+    _recomputeNearest();
     if (!_hasPoint) {
       point = global;
       _hasPoint = true;
@@ -139,6 +187,7 @@ class MagneticPointer {
       amount += aa * h;
     }
 
+    _recomputeNearest();
     revision.value++;
 
     final settled =
@@ -225,7 +274,9 @@ class MagneticMorph extends StatefulWidget {
   /// Прирост масштаба при полном притяжении (1.0 → 1.07).
   final double scaleBoost;
 
-  /// Дальше этого расстояния от элемента притяжение не применяется.
+  /// Радиус притяжения от границ элемента, px: за ним притяжения нет,
+  /// внутри — гаусс с σ = influence/2.5. Для кнопки 48px это 72
+  /// (полторы кнопки).
   final double influence;
 
   final bool enabled;
@@ -240,6 +291,12 @@ class _MagneticMorphState extends State<MagneticMorph> {
   RenderBox? _naturalBox;
   Size? _size;
   Offset _local = Offset.zero;
+
+  @override
+  void dispose() {
+    MagneticPointer.instance.unregisterMorph(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -270,13 +327,21 @@ class _MagneticMorphState extends State<MagneticMorph> {
         if (box != null && box.hasSize) {
           _size = box.size;
           _local = box.globalToLocal(mp.point);
+          // Докладываем геометрию для выбора ближайшего элемента.
+          mp.reportMorph(this, box.localToGlobal(Offset.zero) & box.size);
         }
         final size = _size;
         if (size == null || size.width <= 0 || size.height <= 0) {
           return identity();
         }
+        // Ближайший к указателю магнитится сильнее и растёт больше
+        // остальных (winner-take-all); прочие — едва заметно.
+        final isNearest = identical(mp.nearestKey, this);
 
-        // Гейт близости: далеко от указателя элемент не трогаем вообще.
+        // Притяжение — строго по нормальному распределению и только
+        // в радиусе `influence` от границ элемента (для кнопки 48px —
+        // 72px, полторы кнопки): за радиусом гейт жёстко ноль, внутри —
+        // гаусс с σ = radius/2.5 (на границе радиуса хвост ≈2%).
         final dx = _local.dx < 0
             ? -_local.dx
             : (_local.dx > size.width ? _local.dx - size.width : 0.0);
@@ -284,23 +349,29 @@ class _MagneticMorphState extends State<MagneticMorph> {
             ? -_local.dy
             : (_local.dy > size.height ? _local.dy - size.height : 0.0);
         final dist2 = dx * dx + dy * dy;
-        final inf = widget.influence;
-        final gate = math.exp(-dist2 / (2 * inf * inf));
-        if (gate < 0.02) return identity();
+        final radius = widget.influence;
+        if (dist2 > radius * radius) return identity();
+        final sigma = radius / 2.5;
+        final gate = math.exp(-dist2 / (2 * sigma * sigma));
+        // Дальние кнопки почти не двигаются: слабый отклик — только
+        // у непосредственных соседей ближайшей.
+        if (!isNearest && gate < 0.55) return identity();
 
         // Небольшой отрицательный минимум — обратное «желе» при отпускании.
         final amount = (mp.amount * gate).clamp(-0.25, 1.15);
         if (amount.abs() < 0.003) return identity();
 
         // Сдвиг к указателю: пропорционален расстоянию от центра
-        // (в центре кнопки тянуть некуда), с потолком maxShift.
+        // (в центре кнопки тянуть некуда), с потолком maxShift;
+        // ближайшая кнопка тянется и растёт заметно сильнее прочих.
         final center = Offset(size.width / 2, size.height / 2);
         final v = _local - center;
         final len = v.distance;
         final reach = len < 0.5 ? 0.0 : math.min(1.0, len / 36);
-        final shiftMag = amount * widget.maxShift * reach;
+        final shiftFactor = isNearest ? 2.2 : 0.15;
+        final shiftMag = amount * widget.maxShift * shiftFactor * reach;
         final shift = len < 0.5 ? Offset.zero : v * (shiftMag / len);
-        final scale = 1 + widget.scaleBoost * amount;
+        final scale = 1 + widget.scaleBoost * (isNearest ? 2.4 : 0.25) * amount;
 
         return Transform(
           alignment: Alignment.center,

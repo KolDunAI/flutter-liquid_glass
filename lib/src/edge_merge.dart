@@ -74,9 +74,23 @@ class _EdgeMergeClipState extends State<EdgeMergeClip> {
   }
 }
 
-/// Видимая геометрия объекта у края вьюпорта после слияния:
-/// пересечение с вьюпортом, сплющенное к краю при выходе за порог 25%
-/// и растворённое к 100% выхода. Координаты — глобальные, как вход.
+double _smooth(double t) {
+  final x = t.clamp(0.0, 1.0);
+  return x * x * (3 - 2 * x);
+}
+
+/// Видимая геометрия объекта у края вьюпорта после слияния, две фазы:
+///
+/// 1. **Приближение** (объект ещё целиком внутри, но в пределах 30px
+///    от края): контур сплющивается к краю — видимая часть сжимается
+///    со стороны середины до 55% исходной, радиус растёт к 24.
+/// 2. **Преодоление порога** (объект начал выходить за край): плавное
+///    растворение — видимая часть продолжает сжиматься к краю, пока
+///    не сойдёт на нет при полном выходе.
+///
+/// Форма не дорисовывается: это та же геометрия объекта, обрезанная
+/// скруглённым прямоугольником, прижатым к краю контейнера.
+/// Координаты — глобальные, как вход.
 ({Rect rect, double radius}) computeEdgeMerge({
   required Rect itemRect,
   required Rect viewportRect,
@@ -85,109 +99,90 @@ class _EdgeMergeClipState extends State<EdgeMergeClip> {
 }) {
   final visible = itemRect.intersect(viewportRect);
   if (visible.isEmpty) return (rect: Rect.zero, radius: baseRadius);
-  if (axis == Axis.vertical) {
-    final topOut = viewportRect.top - itemRect.top;
-    final bottomOut = itemRect.bottom - viewportRect.bottom;
-    if (topOut > 0 && topOut >= bottomOut) {
-      return _squash(
-        visible,
-        (topOut / itemRect.height).clamp(0.0, 1.0),
-        baseRadius,
-        axis: axis,
-        atStart: true,
-      );
-    }
-    if (bottomOut > 0) {
-      return _squash(
-        visible,
-        (bottomOut / itemRect.height).clamp(0.0, 1.0),
-        baseRadius,
-        axis: axis,
-        atStart: false,
-      );
-    }
-  } else {
-    final leftOut = viewportRect.left - itemRect.left;
-    final rightOut = itemRect.right - viewportRect.right;
-    if (leftOut > 0 && leftOut >= rightOut) {
-      return _squash(
-        visible,
-        (leftOut / itemRect.width).clamp(0.0, 1.0),
-        baseRadius,
-        axis: axis,
-        atStart: true,
-      );
-    }
-    if (rightOut > 0) {
-      return _squash(
-        visible,
-        (rightOut / itemRect.width).clamp(0.0, 1.0),
-        baseRadius,
-        axis: axis,
-        atStart: false,
-      );
-    }
-  }
-  return (rect: visible, radius: baseRadius);
-}
 
-/// [frac] — доля объекта за краем вьюпорта. До 25% — исходная геометрия;
-/// дальше видимая часть сжимается к краю (atStart — к началу оси) и
-/// растворяется, радиус растёт до «пилюли» по мере слияния.
-({Rect rect, double radius}) _squash(
-  Rect visible,
-  double frac,
-  double baseRadius, {
-  required Axis axis,
-  required bool atStart,
-}) {
-  if (frac <= 0.25) return (rect: visible, radius: baseRadius);
-  final tRaw = ((frac - 0.25) / 0.75).clamp(0.0, 1.0);
-  final t = tRaw * tRaw * (3 - 2 * tRaw); // smoothstep
-  final Rect rect;
-  final double cross;
-  if (axis == Axis.vertical) {
-    final shrink = visible.height * 0.85 * t;
-    rect = atStart
-        ? Rect.fromLTRB(
-            visible.left,
-            visible.top,
-            visible.right,
-            visible.bottom - shrink,
-          )
-        : Rect.fromLTRB(
-            visible.left,
-            visible.top + shrink,
-            visible.right,
-            visible.bottom,
-          );
-    cross = visible.width;
-  } else {
-    final shrink = visible.width * 0.85 * t;
-    rect = atStart
-        ? Rect.fromLTRB(
-            visible.left,
-            visible.top,
-            visible.right - shrink,
-            visible.bottom,
-          )
-        : Rect.fromLTRB(
-            visible.left + shrink,
-            visible.top,
-            visible.right,
-            visible.bottom,
-          );
-    cross = visible.height;
+  final isV = axis == Axis.vertical;
+  final itemMain = isV ? itemRect.height : itemRect.width;
+  final vpStart = isV ? viewportRect.top : viewportRect.left;
+  final vpEnd = isV ? viewportRect.bottom : viewportRect.right;
+  final itStart = isV ? itemRect.top : itemRect.left;
+  final itEnd = isV ? itemRect.bottom : itemRect.right;
+
+  final outStart = vpStart - itStart; // >0: объект выходит за начало
+  final outEnd = itEnd - vpEnd; // >0: объект выходит за конец
+  final gapStart = itStart - vpStart; // >0: запас внутри у начала
+  final gapEnd = vpEnd - itEnd;
+
+  ({Rect rect, double radius}) shape(
+    bool atStart,
+    double shrinkFrac,
+    double radiusT,
+  ) {
+    final Rect rect;
+    if (isV) {
+      final shrink = visible.height * shrinkFrac;
+      rect = atStart
+          ? Rect.fromLTRB(
+              visible.left,
+              visible.top,
+              visible.right,
+              visible.bottom - shrink,
+            )
+          : Rect.fromLTRB(
+              visible.left,
+              visible.top + shrink,
+              visible.right,
+              visible.bottom,
+            );
+    } else {
+      final shrink = visible.width * shrinkFrac;
+      rect = atStart
+          ? Rect.fromLTRB(
+              visible.left,
+              visible.top,
+              visible.right - shrink,
+              visible.bottom,
+            )
+          : Rect.fromLTRB(
+              visible.left + shrink,
+              visible.top,
+              visible.right,
+              visible.bottom,
+            );
+    }
+    if (rect.width <= 0.5 || rect.height <= 0.5) {
+      return (rect: Rect.zero, radius: baseRadius);
+    }
+    final desired = baseRadius + (24 - baseRadius) * radiusT;
+    final radius = math.min(desired, math.min(rect.width, rect.height) / 2);
+    return (rect: rect, radius: radius);
   }
-  if (rect.width <= 0.5 || rect.height <= 0.5) {
-    return (rect: Rect.zero, radius: baseRadius);
+
+  const zone = 30.0;
+
+  // Фаза 2: объект выходит за край — растворение в край.
+  if (outStart > 0 && outStart >= outEnd) {
+    final frac = (outStart / itemMain).clamp(0.0, 1.0);
+    final tExit = _smooth((frac - 0.12) / 0.78);
+    return shape(true, 0.45 + 0.47 * tExit, 1.0);
   }
-  final desired = baseRadius + (24 - baseRadius) * t;
-  final radius = math.min(desired, math.min(rect.width, rect.height) / 2);
-  // Поперечный размер пилюли не ограничиваем cross/2 при малой высоте:
-  // r уже зажат высотой/шириной rect выше.
-  assert(radius >= 0 && cross > 0);
-  return (rect: rect, radius: radius);
+  if (outEnd > 0) {
+    final frac = (outEnd / itemMain).clamp(0.0, 1.0);
+    final tExit = _smooth((frac - 0.12) / 0.78);
+    return shape(false, 0.45 + 0.47 * tExit, 1.0);
+  }
+
+  // Фаза 1: объект целиком внутри, но близко к краю — сплющивание
+  // в скруглённый прямоугольник, прижатый к краю, ещё до пересечения.
+  if (gapStart >= 0 && gapStart < zone && gapStart <= gapEnd) {
+    final s = _smooth(1 - gapStart / zone);
+    return shape(true, 0.45 * s, s);
+  }
+  if (gapEnd >= 0 && gapEnd < zone) {
+    final s = _smooth(1 - gapEnd / zone);
+    return shape(false, 0.45 * s, s);
+  }
+
+  return (rect: visible, radius: baseRadius);
 }
 
 /// Клиппер слияния: видимый прямоугольник со скруглёнными углами

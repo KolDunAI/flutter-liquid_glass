@@ -311,6 +311,8 @@ class _GlassButtonState extends State<GlassButton> {
   // Проксимити-нажатие: указатель зажат рядом с кнопкой (не на ней).
   bool _nearPressed = false;
   bool _nearOutside = false;
+  bool _proxFired = false;
+  Rect? _pressRect;
 
   @override
   void initState() {
@@ -350,18 +352,50 @@ class _GlassButtonState extends State<GlassButton> {
         : (mp.point.dy > rect.bottom ? mp.point.dy - rect.bottom : 0.0);
     final dist = math.sqrt(dx * dx + dy * dy);
     final near = dist <= 24;
-    if (mp.isDown && near) {
+    // Проксимити срабатывает только у ближайшей к указателю кнопки:
+    // соседние в радиусе 24px не должны нажиматься одновременно.
+    final isNearest = dist <= mp.nearestDistance + 0.5;
+    if (mp.isDown && near && isNearest) {
       if (!_nearPressed) {
         _nearPressed = true;
         _nearOutside = dist > 0.5;
+        _proxFired = false;
+        _pressRect = rect; // раскладка на момент нажатия (amount ещё мал)
         setState(() => _down = true);
       } else if (!_down) {
         setState(() => _down = true);
       }
+      // Активация — в момент, когда выросшая от морфы визуальная граница
+      // кнопки доходит до точки пальца.
+      if (_nearOutside && !_proxFired) {
+        final base = _pressRect ?? rect;
+        final gate = math.exp(-(dist * dist) / (2 * 28.8 * 28.8));
+        final amount = (mp.amount * gate).clamp(-0.25, 1.15);
+        final center = base.center;
+        final v = mp.point - center;
+        final len = v.distance;
+        final reach = len < 0.5 ? 0.0 : math.min(1.0, len / 36);
+        final shiftMag = amount * 6 * 2.2 * reach;
+        final shift = len < 0.5 ? Offset.zero : v * (shiftMag / len);
+        final scale = 1 + 0.07 * 2.4 * amount;
+        final visual = Rect.fromCenter(
+          center: center + shift,
+          width: base.width * scale,
+          height: base.height * scale,
+        );
+        if (visual.contains(mp.point)) {
+          _proxFired = true;
+          _activate();
+        }
+      }
     } else if (!mp.isDown && _nearPressed) {
-      final fire = _nearOutside && near;
+      // Быстрый тап: расширение не успело дойти до пальца — срабатываем
+      // на отпускании рядом (иначе короткие нажатия терялись бы).
+      final fire = _nearOutside && !_proxFired && near && isNearest;
       _nearPressed = false;
       _nearOutside = false;
+      _proxFired = false;
+      _pressRect = null;
       setState(() => _down = false);
       if (fire) _activate();
     } else if (_nearPressed && mp.isDown && !near && _down) {
@@ -674,7 +708,7 @@ class _GlassButtonState extends State<GlassButton> {
     return MagneticMorph(
       maxShift: 6,
       scaleBoost: 0.07,
-      influence: 90,
+      influence: 72, // полторы кнопки (48px) от её границ
       enabled: !light && _enabled,
       child: button,
     );

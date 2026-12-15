@@ -284,8 +284,8 @@ class _GlassSliderPainter extends CustomPainter {
     // Неактивная часть трека — стекло.
     canvas.drawRRect(trackRect, Paint()..color = inactiveFill);
 
-    // Активная часть: градиент синий→фиолетовый (или сплошной цвет),
-    // обрезанная по капсуле трека, с глянцем сверху.
+    // Активная часть: белая линия (или сплошной hue-цвет),
+    // обрезанная по капсуле трека, без глянца.
     final activeW = math.max(0.0, thumbX0 - _inset);
     if (activeW > 0) {
       canvas.save();
@@ -306,14 +306,10 @@ class _GlassSliderPainter extends CustomPainter {
             colors,
           ),
       );
-      canvas.drawRect(
-        Rect.fromLTWH(_inset, cy - 4, activeW, 3.5),
-        Paint()..color = Colors.white.withValues(alpha: 0.35),
-      );
       canvas.restore();
     }
 
-    // Кайма трека + верхний блик на неактивной части.
+    // Кайма трека.
     canvas.drawRRect(
       trackRect,
       Paint()
@@ -323,7 +319,7 @@ class _GlassSliderPainter extends CustomPainter {
     );
 
     // Ползунок-шарик: тень, ПРОЗРАЧНОЕ стекло (фон светится сквозь),
-    // кайма, блик.
+    // кайма. Без блика.
     final center = Offset(thumbX0 + thumbOffset, cy);
     final r = _thumbR * thumbScale;
     canvas.drawCircle(
@@ -340,11 +336,11 @@ class _GlassSliderPainter extends CustomPainter {
         ..shader = ui.Gradient.radial(
           center + Offset(-r * 0.35, -r * 0.35),
           r * 1.45,
-          // Прозрачный движок: лёгкий верхний блик → почти полностью
-          // прозрачный низ; читается за счёт каймы, тени и блика.
+          // Прозрачный движок: равномерное слабое белое тонирование,
+          // без блика; читается за счёт каймы и тени.
           [
-            Colors.white.withValues(alpha: 0.25),
-            Colors.white.withValues(alpha: 0.05),
+            Colors.white.withValues(alpha: 0.14),
+            Colors.white.withValues(alpha: 0.06),
           ],
           [0, 1],
         ),
@@ -374,14 +370,7 @@ class _GlassSliderPainter extends CustomPainter {
         ..strokeWidth = 1.2
         ..color = orbBorder,
     );
-    // Спекулярный блик.
-    canvas.save();
-    canvas.translate(center.dx - r * 0.35, center.dy - r * 0.42);
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset.zero, width: r * 0.62, height: r * 0.34),
-      Paint()..color = Colors.white.withValues(alpha: 0.75),
-    );
-    canvas.restore();
+    // Блика нет (убрано по требованию): только прозрачное тело, кайма, тень.
   }
 
   @override
