@@ -160,7 +160,12 @@ class GlassCard extends StatelessWidget {
       );
     }
 
-    Widget body = Container(
+    // Заливка и содержимое — РАЗДЕЛЬНО: клип по скруглённому контуру
+    // карточки применяется только к заливке с блюром подложки, а
+    // содержимое поверх НЕ клипится. Иначе увеличенная притяжением
+    // кнопка у края карточки обрезалась бы по границе контейнера;
+    // теперь она может ненадолго выйти за край и парить над ним.
+    final fillLayer = Container(
       decoration: BoxDecoration(
         borderRadius: br,
         gradient: LinearGradient(
@@ -187,25 +192,31 @@ class GlassCard extends StatelessWidget {
           ],
         ),
       ),
-      child: Padding(
-        padding: padding,
-        child: RepaintBoundary(child: child),
-      ),
     );
 
     // Мутное стекло: подложка под карточкой размывается (σ22 обычная,
     // σ18 solid, σ16 у overlay-панелей поверх холста). Зерно сюда больше
     // не кладём — раньше оно давало «шершавую текстуру» поверх холста.
-    body = GlassBackdrop(
-      borderRadius: br,
-      sigma: solid
-          ? Dims.blurSolid
-          : p.isOverlay
-          ? Dims.blurOverlay
-          : Dims.blurCard,
-      enabled: blur,
-      liquid: !solid,
-      child: body,
+    Widget body = Stack(
+      children: [
+        Positioned.fill(
+          child: GlassBackdrop(
+            borderRadius: br,
+            sigma: solid
+                ? Dims.blurSolid
+                : p.isOverlay
+                ? Dims.blurOverlay
+                : Dims.blurCard,
+            enabled: blur,
+            liquid: !solid,
+            child: fillLayer,
+          ),
+        ),
+        Padding(
+          padding: padding,
+          child: RepaintBoundary(child: child),
+        ),
+      ],
     );
 
     return DecoratedBox(
@@ -375,9 +386,9 @@ class _GlassButtonState extends State<GlassButton> {
         final v = mp.point - center;
         final len = v.distance;
         final reach = len < 0.5 ? 0.0 : math.min(1.0, len / 36);
-        final shiftMag = amount * 6 * 2.2 * reach;
+        final shiftMag = amount * 3 * 2.2 * reach;
         final shift = len < 0.5 ? Offset.zero : v * (shiftMag / len);
-        final scale = 1 + 0.07 * 2.4 * amount;
+        final scale = 1 + 0.10 * 2.4 * amount;
         final visual = Rect.fromCenter(
           center: center + shift,
           width: base.width * scale,
@@ -706,8 +717,8 @@ class _GlassButtonState extends State<GlassButton> {
       ),
     );
     return MagneticMorph(
-      maxShift: 6,
-      scaleBoost: 0.07,
+      maxShift: 3, // сдвиг слабый, рост — сильный (по требованию)
+      scaleBoost: 0.10,
       influence: 72, // полторы кнопки (48px) от её границ
       enabled: !light && _enabled,
       child: button,
@@ -818,72 +829,187 @@ class GlassSegmented<T> extends StatelessWidget {
           children: [
             for (final it in items)
               Flexible(
-                child: Semantics(
-                  button: true,
-                  selected: it.value == value,
+                child: _SegmentedSegment(
+                  icon: it.icon,
                   label: it.label,
-                  child: Tooltip(
-                    message: it.label,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(22),
-                      onTap: () => onChanged(it.value),
-                      child: AnimatedContainer(
-                        duration: Motion.quick,
-                        curve: Curves.easeOut,
-                        constraints: const BoxConstraints(
-                          minHeight: 40,
-                          minWidth: 40,
-                        ),
-                        padding: EdgeInsets.symmetric(
-                          horizontal: it.showLabel ? 14 : 10,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          // Выбранный сегмент — сплошной синий, как тогглы
-                          // на референсе; белый глиф и подпись.
-                          color: it.value == value
-                              ? GlassPalette.activeBlue
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(22),
-                          border: Border.all(
-                            color: it.value == value
-                                ? GlassPalette.activeBlue
-                                : Colors.transparent,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              it.icon,
-                              size: 18,
-                              color: it.value == value ? Colors.white : p.text,
-                            ),
-                            if (it.showLabel) ...[
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  it.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: it.value == value
-                                        ? Colors.white
-                                        : p.text,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+                  showLabel: it.showLabel,
+                  selected: it.value == value,
+                  onSelect: () => onChanged(it.value),
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Один сегмент переключателя: как кнопка — тянется к указателю
+/// (сдвиг+рост, без деформации) и активируется при близости пальца:
+/// когда выросшая граница сегмента доходит до точки нажатия.
+/// Попадания точно по сегменту — обычный InkWell onTap.
+class _SegmentedSegment extends StatefulWidget {
+  const _SegmentedSegment({
+    required this.icon,
+    required this.label,
+    required this.showLabel,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool showLabel;
+  final bool selected;
+  final VoidCallback onSelect;
+
+  @override
+  State<_SegmentedSegment> createState() => _SegmentedSegmentState();
+}
+
+class _SegmentedSegmentState extends State<_SegmentedSegment> {
+  bool _nearPressed = false;
+  bool _nearOutside = false;
+  bool _proxFired = false;
+  Rect? _pressRect;
+
+  @override
+  void initState() {
+    super.initState();
+    MagneticPointer.instance.revision.addListener(_onGlobalPointer);
+  }
+
+  @override
+  void dispose() {
+    MagneticPointer.instance.revision.removeListener(_onGlobalPointer);
+    super.dispose();
+  }
+
+  void _onGlobalPointer() {
+    if (!mounted) return;
+    final mp = MagneticPointer.instance;
+    if (!mp.hasPoint) {
+      _nearPressed = false;
+      _nearOutside = false;
+      _proxFired = false;
+      _pressRect = null;
+      return;
+    }
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    final dx = mp.point.dx < rect.left
+        ? rect.left - mp.point.dx
+        : (mp.point.dx > rect.right ? mp.point.dx - rect.right : 0.0);
+    final dy = mp.point.dy < rect.top
+        ? rect.top - mp.point.dy
+        : (mp.point.dy > rect.bottom ? mp.point.dy - rect.bottom : 0.0);
+    final dist = math.sqrt(dx * dx + dy * dy);
+    final near = dist <= 24;
+    final isNearest = dist <= mp.nearestDistance + 0.5;
+    if (mp.isDown && near && isNearest) {
+      if (!_nearPressed) {
+        _nearPressed = true;
+        _nearOutside = dist > 0.5;
+        _proxFired = false;
+        _pressRect = rect;
+      }
+      if (_nearOutside && !_proxFired) {
+        // Визуальная граница сегмента с учётом морфы: момент, когда
+        // она доходит до пальца, — момент активации вкладки.
+        final base = _pressRect ?? rect;
+        final gate = math.exp(-(dist * dist) / (2 * 28.8 * 28.8));
+        final amount = (mp.amount * gate).clamp(-0.25, 1.15);
+        final center = base.center;
+        final v = mp.point - center;
+        final len = v.distance;
+        final reach = len < 0.5 ? 0.0 : math.min(1.0, len / 36);
+        final shiftMag = amount * 3 * 2.2 * reach;
+        final shift = len < 0.5 ? Offset.zero : v * (shiftMag / len);
+        final scale = 1 + 0.10 * 2.4 * amount;
+        final visual = Rect.fromCenter(
+          center: center + shift,
+          width: base.width * scale,
+          height: base.height * scale,
+        );
+        if (visual.contains(mp.point)) {
+          _proxFired = true;
+          widget.onSelect();
+        }
+      }
+    } else if (!mp.isDown && _nearPressed) {
+      final fire = _nearOutside && !_proxFired && near && isNearest;
+      _nearPressed = false;
+      _nearOutside = false;
+      _proxFired = false;
+      _pressRect = null;
+      if (fire) widget.onSelect();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = GlassScope.paletteOf(context);
+    final selected = widget.selected;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: widget.label,
+      child: Tooltip(
+        message: widget.label,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: widget.onSelect,
+          child: MagneticMorph(
+            maxShift: 3,
+            scaleBoost: 0.10,
+            influence: 72,
+            child: AnimatedContainer(
+              duration: Motion.quick,
+              curve: Curves.easeOut,
+              constraints: const BoxConstraints(minHeight: 40, minWidth: 40),
+              padding: EdgeInsets.symmetric(
+                horizontal: widget.showLabel ? 14 : 10,
+                vertical: 8,
+              ),
+              decoration: BoxDecoration(
+                // Выбранный сегмент — сплошной синий, как тогглы
+                // на референсе; белый глиф и подпись.
+                color: selected ? GlassPalette.activeBlue : Colors.transparent,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: selected
+                      ? GlassPalette.activeBlue
+                      : Colors.transparent,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    widget.icon,
+                    size: 18,
+                    color: selected ? Colors.white : p.text,
+                  ),
+                  if (widget.showLabel) ...[
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        widget.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: selected ? Colors.white : p.text,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
