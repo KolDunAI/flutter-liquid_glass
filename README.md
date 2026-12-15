@@ -39,7 +39,7 @@ MaterialApp(
 | `src/glass.dart` | `GlassScope`, `GlassCard`, `GlassButton`, `GlassSegmented`, `GlassBackground` (aurora), `GlassBackdrop`, `StaggerIn`, `PanelLabel` |
 | `src/glass_dialog.dart` | `GlassDialog`, `showGlassMenu` |
 | `src/liquid_glass.dart` + `shaders/liquid_glass.frag` | `LiquidGlassBackdrop`: рефракция кромки + хроматическая кайма + спекулярный ободок шейдером, движковый блюр поверх; только Impeller, на Skia — обычный blur |
-| `src/magnetic_morph.dart` | `MagneticPointer` (один тикер на приложение) + `MagneticPointerHost` + `MagneticMorph`: контур у курсора/пальца/стилуса чуть расширяется гауссом (нормальное распределение), у границы экрана сливается с ней как вода; сам контейнер не трансформируется |
+| `src/magnetic_morph.dart` | `MagneticPointer` (один тикер на приложение) + `MagneticPointerHost` + `MagneticMorph`: кнопка притягивается к курсору/пальцу/стилусу сдвигом и лёгким масштабом (форма не деформируется) |
 | `src/glass_slider.dart` | `GlassSlider`: стеклянный трек и шарик-ползунок, прилипает к указателю |
 | `src/shape_icons.dart`, `src/editable_name.dart`, `src/scrub.dart` | нарисованные иконки, редактируемое имя, «скраб» чисел |
 

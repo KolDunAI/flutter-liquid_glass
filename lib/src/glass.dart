@@ -208,34 +208,23 @@ class GlassCard extends StatelessWidget {
       child: body,
     );
 
-    // Глобальная магнитная морфа: ТОЛЬКО контур у указателя чуть
-    // расширяется гауссом; у границы экрана сливается с ней как вода.
-    // Контейнер целиком не трансформируется. В покое — без обёрток.
-    return MagneticMorph(
-      radius: radius,
-      maxExpand: 3,
-      influence: 180,
-      enabled: !light,
-      expandFill: p.glassFill,
-      expandBorder: p.glassBorder,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: br,
-          boxShadow: [
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: br,
+        boxShadow: [
+          BoxShadow(
+            color: p.shadow,
+            blurRadius: 24,
+            offset: const Offset(0, 6),
+          ),
+          if (glow)
             BoxShadow(
-              color: p.shadow,
-              blurRadius: 24,
-              offset: const Offset(0, 6),
+              color: p.glow.withValues(alpha: p.isDark ? 0.35 : 0.22),
+              blurRadius: 28,
             ),
-            if (glow)
-              BoxShadow(
-                color: p.glow.withValues(alpha: p.isDark ? 0.35 : 0.22),
-                blurRadius: 28,
-              ),
-          ],
-        ),
-        child: body,
+        ],
       ),
+      child: body,
     );
   }
 }
@@ -569,13 +558,14 @@ class _GlassButtonState extends State<GlassButton> {
     // Магнитная форма кнопки: контур у курсора/пальца/стилуса чуть
     // расширяется гауссом, у края экрана сливается с границей.
     // Анимацию ведёт глобальный MagneticPointer (один тикер).
+    // Магнитное притяжение кнопки: сдвигается к курсору/пальцу/стилусу
+    // и чуть растёт. Форму не деформируем (контур/клипы убраны полностью —
+    // ломали попадания). Отключённые кнопки не притягиваются.
     face = MagneticMorph(
-      radius: radius + 2,
-      maxExpand: 5,
+      maxShift: 6,
+      scaleBoost: 0.07,
       influence: 90,
-      enabled: !light,
-      expandFill: fill,
-      expandBorder: border,
+      enabled: !light && _enabled,
       child: face,
     );
 
@@ -721,97 +711,88 @@ class GlassSegmented<T> extends StatelessWidget {
     final p = GlassScope.paletteOf(context);
     // Внутри карточки бэкдроп не нужен (фон уже размыт карточкой) —
     // свой blur только у overlay-сегмента поверх контента.
-    return MagneticMorph(
-      radius: 28,
-      maxExpand: 4,
-      influence: 110,
-      expandFill: p.glassFill,
-      expandBorder: p.glassBorder,
-      child: GlassBackdrop(
-        borderRadius: BorderRadius.circular(28),
-        sigma: p.isOverlay ? Dims.blurOverlay : Dims.blurChip,
-        enabled: p.isOverlay,
-        child: Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: p.glassFill,
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(color: p.glassBorder),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final it in items)
-                Flexible(
-                  child: Semantics(
-                    button: true,
-                    selected: it.value == value,
-                    label: it.label,
-                    child: Tooltip(
-                      message: it.label,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(22),
-                        onTap: () => onChanged(it.value),
-                        child: AnimatedContainer(
-                          duration: Motion.quick,
-                          curve: Curves.easeOut,
-                          constraints: const BoxConstraints(
-                            minHeight: 40,
-                            minWidth: 40,
-                          ),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: it.showLabel ? 14 : 10,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            // Выбранный сегмент — сплошной синий, как тогглы
-                            // на референсе; белый глиф и подпись.
+    return GlassBackdrop(
+      borderRadius: BorderRadius.circular(28),
+      sigma: p.isOverlay ? Dims.blurOverlay : Dims.blurChip,
+      enabled: p.isOverlay,
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: p.glassFill,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: p.glassBorder),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final it in items)
+              Flexible(
+                child: Semantics(
+                  button: true,
+                  selected: it.value == value,
+                  label: it.label,
+                  child: Tooltip(
+                    message: it.label,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(22),
+                      onTap: () => onChanged(it.value),
+                      child: AnimatedContainer(
+                        duration: Motion.quick,
+                        curve: Curves.easeOut,
+                        constraints: const BoxConstraints(
+                          minHeight: 40,
+                          minWidth: 40,
+                        ),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: it.showLabel ? 14 : 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          // Выбранный сегмент — сплошной синий, как тогглы
+                          // на референсе; белый глиф и подпись.
+                          color: it.value == value
+                              ? GlassPalette.activeBlue
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(
                             color: it.value == value
                                 ? GlassPalette.activeBlue
                                 : Colors.transparent,
-                            borderRadius: BorderRadius.circular(22),
-                            border: Border.all(
-                              color: it.value == value
-                                  ? GlassPalette.activeBlue
-                                  : Colors.transparent,
-                            ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                it.icon,
-                                size: 18,
-                                color: it.value == value
-                                    ? Colors.white
-                                    : p.text,
-                              ),
-                              if (it.showLabel) ...[
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    it.label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: it.value == value
-                                          ? Colors.white
-                                          : p.text,
-                                    ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              it.icon,
+                              size: 18,
+                              color: it.value == value ? Colors.white : p.text,
+                            ),
+                            if (it.showLabel) ...[
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  it.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: it.value == value
+                                        ? Colors.white
+                                        : p.text,
                                   ),
                                 ),
-                              ],
+                              ),
                             ],
-                          ),
+                          ],
                         ),
                       ),
                     ),
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
