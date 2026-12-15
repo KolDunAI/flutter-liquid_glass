@@ -1,0 +1,21 @@
+name: glass_ui_example
+description: Minimal demo of the glass_ui library in a fresh app.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.14.2
+  flutter: '>=3.50.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  glass_ui:
+    path: ../
+  material_ui: ^1.14.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

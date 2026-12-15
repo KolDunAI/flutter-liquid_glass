@@ -1,0 +1,30 @@
+name: glass_ui
+description: >-
+  Calm/liquid glass UI kit for Flutter (material_ui stack):
+  GlassPalette + buildTheme, GlassCard/GlassButton/GlassSegmented,
+  GlassDialog/menus, liquid-glass backdrop shader (Impeller + blur
+  fallback), global magnetic shape morphing, glass slider.
+  One visual language across apps (Multiedy, BlueSketchy, …).
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.2
+  flutter: '>=3.50.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Host apps in this family (Multiedy/BlueSketchy) build on the
+  # material_ui fork instead of package:flutter/material.dart;
+  # widgets here import it so themes/types match the host exactly.
+  material_ui: ^1.14.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  shaders:
+    - shaders/liquid_glass.frag
