@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'palette.dart';
 import 'glass.dart';
 import 'magnetic_morph.dart';
 
@@ -98,7 +97,7 @@ class _GlassSliderState extends State<GlassSlider> {
   void _setFromLocalX(double x) {
     final w = _width;
     if (w == null || w <= 0) return;
-    const inset = 12.0;
+    const inset = 17.0;
     final usable = w - 2 * inset;
     _setFraction(usable <= 0 ? 0 : (x - inset) / usable);
   }
@@ -115,7 +114,7 @@ class _GlassSliderState extends State<GlassSlider> {
     final p = GlassScope.paletteOf(context);
     final mp = MagneticPointer.instance;
     return SizedBox(
-      height: 32,
+      height: 36,
       child: Semantics(
         slider: true,
         value: '${(_fraction * 100).round()}%',
@@ -180,7 +179,7 @@ class _GlassSliderState extends State<GlassSlider> {
                   if (box != null && box.hasSize && mp.hasPoint) {
                     _size = box.size;
                     final local = box.globalToLocal(mp.point);
-                    const inset = 12.0;
+                    const inset = 17.0;
                     final thumbX =
                         inset + _fraction * (box.size.width - 2 * inset);
                     final dx = local.dx - thumbX;
@@ -202,8 +201,11 @@ class _GlassSliderState extends State<GlassSlider> {
                       thumbGlow: magAmount,
                       inactiveFill: p.glassFill,
                       border: p.glassBorder,
-                      orbFill: p.highlightFill,
-                      orbBorder: p.highlightBorder,
+                      // Прозрачному ползунку в светлой теме нужна видимая
+                      // кайма: белая на белом не читается — берём акцент.
+                      orbBorder: p.isDark
+                          ? p.highlightBorder
+                          : p.accent.withValues(alpha: 0.5),
                       shadow: p.shadow,
                       accent: p.accent,
                       activeColor: widget.activeColor,
@@ -229,7 +231,6 @@ class _GlassSliderPainter extends CustomPainter {
     required this.thumbGlow,
     required this.inactiveFill,
     required this.border,
-    required this.orbFill,
     required this.orbBorder,
     required this.shadow,
     required this.accent,
@@ -244,15 +245,13 @@ class _GlassSliderPainter extends CustomPainter {
   final double thumbGlow;
   final Color inactiveFill;
   final Color border;
-  final Color orbFill;
   final Color orbBorder;
   final Color shadow;
   final Color accent;
   final Color? activeColor;
 
-  static const _inset = 12.0;
-  static const _thumbR = 10.0;
-  static const _violet = Color(0xFF8B5CF6);
+  static const _inset = 17.0;
+  static const _thumbR = 14.0;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -291,9 +290,13 @@ class _GlassSliderPainter extends CustomPainter {
     if (activeW > 0) {
       canvas.save();
       canvas.clipRRect(trackRect);
+      // Активная линия — белая (не синяя); hue-цвет — только если задан явно.
       final colors = activeColor != null
           ? [activeColor!, activeColor!]
-          : [GlassPalette.activeBlue, _violet];
+          : [
+              Colors.white.withValues(alpha: 0.96),
+              Colors.white.withValues(alpha: 0.78),
+            ];
       canvas.drawRect(
         Rect.fromLTWH(_inset, cy - 4, activeW, 8),
         Paint()
@@ -319,7 +322,8 @@ class _GlassSliderPainter extends CustomPainter {
         ..color = border,
     );
 
-    // Ползунок-шарик: тень, стекло с радиальным глянцем, кайма, блик.
+    // Ползунок-шарик: тень, ПРОЗРАЧНОЕ стекло (фон светится сквозь),
+    // кайма, блик.
     final center = Offset(thumbX0 + thumbOffset, cy);
     final r = _thumbR * thumbScale;
     canvas.drawCircle(
@@ -336,7 +340,12 @@ class _GlassSliderPainter extends CustomPainter {
         ..shader = ui.Gradient.radial(
           center + Offset(-r * 0.35, -r * 0.35),
           r * 1.45,
-          [Colors.white.withValues(alpha: 0.95), orbFill],
+          // Прозрачный движок: лёгкий верхний блик → почти полностью
+          // прозрачный низ; читается за счёт каймы, тени и блика.
+          [
+            Colors.white.withValues(alpha: 0.25),
+            Colors.white.withValues(alpha: 0.05),
+          ],
           [0, 1],
         ),
     );
@@ -385,7 +394,6 @@ class _GlassSliderPainter extends CustomPainter {
       old.thumbGlow != thumbGlow ||
       old.inactiveFill != inactiveFill ||
       old.border != border ||
-      old.orbFill != orbFill ||
       old.orbBorder != orbBorder ||
       old.shadow != shadow ||
       old.accent != accent ||

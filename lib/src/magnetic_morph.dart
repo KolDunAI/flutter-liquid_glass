@@ -214,6 +214,8 @@ class MagneticMorph extends StatefulWidget {
     this.strength = 1,
     this.influence = 120,
     this.enabled = true,
+    this.expandFill,
+    this.expandBorder,
   });
 
   final Widget child;
@@ -231,6 +233,13 @@ class MagneticMorph extends StatefulWidget {
   final double influence;
 
   final bool enabled;
+
+  /// Заливка и кайма кольца расширения за элементом. Ожидается цвет
+  /// заливки самого элемента (у кнопок — её fill/border): кольцо —
+  /// тот же контур, расширенный гауссом у указателя; сам child при
+  /// этом НЕ клипится и не смещается (hit-test не страдает).
+  final Color? expandFill;
+  final Color? expandBorder;
 
   @override
   State<MagneticMorph> createState() => _MagneticMorphState();
@@ -306,44 +315,37 @@ class _MagneticMorphState extends State<MagneticMorph> {
         final amount = hasAmount ? (mp.amount * gate).clamp(-0.25, 1.15) : 0.0;
         if (amount.abs() < 0.003 && !crossing) return child!;
 
-        // Расширению контура нужно место для отрисовки ВНЕ исходного
-        // прямоугольника: вокруг элемента — запас `room`, элемент
-        // центрируется в нём с исходным размером (раскладка слота не
-        // меняется: увеличенный бокс рисуется поверх через Stack).
-        // При чистом слиянии с границей (amount≈0) запас не нужен —
-        // контур уплощается внутри существующей геометрии.
-        final room = amount.abs() < 0.003 ? 0.0 : widget.maxExpand + 3;
-        final pressRoom = _local + Offset(room, room);
-        final centerRoom = Offset(
-          size.width / 2 + room,
-          size.height / 2 + room,
-        );
-        final boundsLocal = Rect.fromLTRB(
-          -origin.dx + room,
-          -origin.dy + room,
-          screen.width - origin.dx + room,
-          screen.height - origin.dy + room,
-        );
-        final clip = ClipPath(
-          clipper: _MagneticClipper(
-            radius: widget.radius,
-            press: pressRoom,
-            amount: amount,
-            strength: widget.strength,
-            maxExpand: widget.maxExpand,
-            inset: room,
-            childSize: size,
-            bounds: boundsLocal,
-            center: centerRoom,
-          ),
-          child: child,
-        );
-        if (room == 0) return clip;
-        // ВАЖНО: не OverflowBox — он занимает constraints.biggest слота
-        // (весь доступный размер) и при активации элемент «прыгает»/
-        // растягивается на весь слот, ломая попадания. Здесь слоту
-        // отдаётся ровно исходный размер (SizedBox), а увеличенный
-        // внутренний бокс рисуется поверх через Stack с Clip.none.
+        // Чистое слияние с границей экрана (amount≈0, элемент реально
+        // пересекает край): клипим в естественных координатах (inset 0)
+        // — контур уплощается внутри существующей геометрии.
+        if (amount.abs() < 0.003) {
+          return ClipPath(
+            clipper: _MagneticClipper(
+              radius: widget.radius,
+              press: _local,
+              amount: 0,
+              strength: widget.strength,
+              maxExpand: widget.maxExpand,
+              inset: 0,
+              childSize: size,
+              bounds: Rect.fromLTRB(
+                -origin.dx,
+                -origin.dy,
+                screen.width - origin.dx,
+                screen.height - origin.dy,
+              ),
+              center: Offset(size.width / 2, size.height / 2),
+            ),
+            child: child,
+          );
+        }
+
+        // Активное расширение: ребёнка НЕ клипим и НЕ трансформируем —
+        // за ним отдельным слоем рисуется кольцо по расширенному гауссом
+        // контуру (заливка+кайма элемента). Слот при этом остаётся ровно
+        // исходного размера (SizedBox), кольцо рисуется поверх через
+        // Stack с Clip.none и не участвует в hit-test.
+        final room = widget.maxExpand + 3;
         return SizedBox(
           width: size.width,
           height: size.height,
@@ -351,25 +353,148 @@ class _MagneticMorphState extends State<MagneticMorph> {
             alignment: Alignment.center,
             clipBehavior: Clip.none,
             children: [
-              SizedBox(
+              Positioned(
+                left: -room,
+                top: -room,
                 width: size.width + 2 * room,
                 height: size.height + 2 * room,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: size.width,
-                      maxHeight: size.height,
+                child: CustomPaint(
+                  painter: _ExpandRingPainter(
+                    radius: widget.radius,
+                    press: _local + Offset(room, room),
+                    amount: amount,
+                    strength: widget.strength,
+                    maxExpand: widget.maxExpand,
+                    inset: room,
+                    childSize: size,
+                    bounds: Rect.fromLTRB(
+                      -origin.dx + room,
+                      -origin.dy + room,
+                      screen.width - origin.dx + room,
+                      screen.height - origin.dy + room,
                     ),
-                    child: clip,
+                    center: Offset(
+                      size.width / 2 + room,
+                      size.height / 2 + room,
+                    ),
+                    fill: widget.expandFill,
+                    border: widget.expandBorder,
                   ),
                 ),
               ),
+              child!,
             ],
           ),
         );
       },
     );
   }
+}
+
+/// Точки контура прямоугольника [rect]: каждая выпячена НАРУЖУ по
+/// нормали гауссом от расстояния до [press] (пик — `maxExpand` у
+/// указателя, гладкое затухание вдаль) и слита с границей [bounds]
+/// (точки за границей уплощаются на неё и растекаются вдоль).
+/// Возвращает точки с фактической величиной смещения для каймы.
+List<({Offset point, double disp})> _magneticContourPoints({
+  required Rect rect,
+  required double radius,
+  required Offset press,
+  required double amount,
+  required double strength,
+  required double maxExpand,
+  required Rect bounds,
+  required Offset center,
+}) {
+  final w = rect.width;
+  final h = rect.height;
+  final o = rect.topLeft;
+  if (w <= 0 || h <= 0) return const [];
+  final r = math.min(radius, math.min(w, h) / 2);
+  final sigma = math.max(14.0, math.min(w, h) * 0.5);
+  const unit = 7.0;
+
+  Offset merge(Offset q) {
+    var p = q;
+    if (p.dy < bounds.top) {
+      final excess = math.min(bounds.top - p.dy, 12.0);
+      final spread = 1 + 0.3 * (excess / 12);
+      p = Offset(center.dx + (p.dx - center.dx) * spread, bounds.top + 0.5);
+    } else if (p.dy > bounds.bottom) {
+      final excess = math.min(p.dy - bounds.bottom, 12.0);
+      final spread = 1 + 0.3 * (excess / 12);
+      p = Offset(center.dx + (p.dx - center.dx) * spread, bounds.bottom - 0.5);
+    }
+    if (p.dx < bounds.left) {
+      final excess = math.min(bounds.left - p.dx, 12.0);
+      final spread = 1 + 0.3 * (excess / 12);
+      p = Offset(bounds.left + 0.5, center.dy + (p.dy - center.dy) * spread);
+    } else if (p.dx > bounds.right) {
+      final excess = math.min(p.dx - bounds.right, 12.0);
+      final spread = 1 + 0.3 * (excess / 12);
+      p = Offset(bounds.right - 0.5, center.dy + (p.dy - center.dy) * spread);
+    }
+    return p;
+  }
+
+  final pts = <({Offset point, double disp})>[];
+  void addPoint(Offset p, Offset normal) {
+    final d = (press - p).distance;
+    final fall = math.exp(-(d * d) / (2 * sigma * sigma));
+    final mag = fall * amount * strength * maxExpand;
+    pts.add((point: merge(p + normal * mag), disp: mag.abs()));
+  }
+
+  void edge(Offset a, Offset b, Offset normal) {
+    final len = (b - a).distance;
+    final steps = math.max(1, (len / unit).ceil());
+    for (var i = 0; i < steps; i++) {
+      addPoint(Offset.lerp(a, b, i / steps)!, normal);
+    }
+  }
+
+  void corner(Offset c, double startAngle) {
+    final steps = math.max(2, ((math.pi / 2 * r) / unit).ceil());
+    for (var i = 0; i < steps; i++) {
+      final a = startAngle + (math.pi / 2) * (i / steps);
+      final n = Offset(math.cos(a), math.sin(a));
+      addPoint(Offset(c.dx + n.dx * r, c.dy + n.dy * r), n);
+    }
+  }
+
+  edge(Offset(o.dx + r, o.dy), Offset(o.dx + w - r, o.dy), const Offset(0, -1));
+  corner(Offset(o.dx + w - r, o.dy + r), -math.pi / 2);
+  edge(
+    Offset(o.dx + w, o.dy + r),
+    Offset(o.dx + w, o.dy + h - r),
+    const Offset(1, 0),
+  );
+  corner(Offset(o.dx + w - r, o.dy + h - r), 0);
+  edge(
+    Offset(o.dx + w - r, o.dy + h),
+    Offset(o.dx + r, o.dy + h),
+    const Offset(0, 1),
+  );
+  corner(Offset(o.dx + r, o.dy + h - r), math.pi / 2);
+  edge(Offset(o.dx, o.dy + h - r), Offset(o.dx, o.dy + r), const Offset(-1, 0));
+  corner(Offset(o.dx + r, o.dy + r), math.pi);
+  return pts;
+}
+
+/// Замкнутый сглаженный путь через точки (квадратичные кривые по серединам).
+Path _smoothClosedPath(List<Offset> pts) {
+  final path = Path();
+  if (pts.length < 3) return path;
+  var mid = (pts.last + pts.first) / 2;
+  path.moveTo(mid.dx, mid.dy);
+  for (var i = 0; i < pts.length; i++) {
+    final p = pts[i];
+    final next = pts[(i + 1) % pts.length];
+    final m = (p + next) / 2;
+    path.quadraticBezierTo(p.dx, p.dy, m.dx, m.dy);
+  }
+  path.close();
+  return path;
 }
 
 /// Контур скруглённого прямоугольника: каждая точка периметра
@@ -404,97 +529,31 @@ class _MagneticClipper extends CustomClipper<Path> {
   final Rect bounds;
   final Offset center;
 
-  /// Слияние с границей экрана «как вода»: точка за границей уплощается
-  /// на линию границы и растекается вдоль неё от центра элемента —
-  /// получается плоский контактный участок с мягкими менисками по краям
-  /// (сглаживание квадратичными кривыми довершает форму), а не жёсткая
-  /// обрезка прямоугольным клипом экрана.
-  Offset _mergeIntoBounds(Offset q) {
-    var p = q;
-    // Растекание вдоль касательной пропорционально глубине захода.
-    if (p.dy < bounds.top) {
-      final excess = math.min(bounds.top - p.dy, 12.0);
-      final spread = 1 + 0.3 * (excess / 12);
-      p = Offset(center.dx + (p.dx - center.dx) * spread, bounds.top + 0.5);
-    } else if (p.dy > bounds.bottom) {
-      final excess = math.min(p.dy - bounds.bottom, 12.0);
-      final spread = 1 + 0.3 * (excess / 12);
-      p = Offset(center.dx + (p.dx - center.dx) * spread, bounds.bottom - 0.5);
-    }
-    if (p.dx < bounds.left) {
-      final excess = math.min(bounds.left - p.dx, 12.0);
-      final spread = 1 + 0.3 * (excess / 12);
-      p = Offset(bounds.left + 0.5, center.dy + (p.dy - center.dy) * spread);
-    } else if (p.dx > bounds.right) {
-      final excess = math.min(p.dx - bounds.right, 12.0);
-      final spread = 1 + 0.3 * (excess / 12);
-      p = Offset(bounds.right - 0.5, center.dy + (p.dy - center.dy) * spread);
-    }
-    return p;
-  }
-
   @override
   Path getClip(Size size) {
     final w = childSize.width;
     final h = childSize.height;
-    final o = inset; // левый/верхний край исходного прямоугольника
     if (w <= 0 || h <= 0) return Path()..addRect(Offset.zero & size);
-    final r = math.min(radius, math.min(w, h) / 2);
-    // σ гаусса: широкая, гладкая «линза» вокруг указателя.
-    final sigma = math.max(14.0, math.min(w, h) * 0.5);
-    const unit = 7.0;
-
-    final pts = <Offset>[];
-    void addPoint(Offset p, Offset normal) {
-      final d = (press - p).distance;
-      final fall = math.exp(-(d * d) / (2 * sigma * sigma));
-      final disp = normal * (fall * amount * strength * maxExpand);
-      pts.add(_mergeIntoBounds(p + disp));
-    }
-
-    void edge(Offset a, Offset b, Offset normal) {
-      final len = (b - a).distance;
-      final steps = math.max(1, (len / unit).ceil());
-      for (var i = 0; i < steps; i++) {
-        addPoint(Offset.lerp(a, b, i / steps)!, normal);
-      }
-    }
-
-    void corner(Offset c, double startAngle) {
-      final steps = math.max(2, ((math.pi / 2 * r) / unit).ceil());
-      for (var i = 0; i < steps; i++) {
-        final a = startAngle + (math.pi / 2) * (i / steps);
-        final n = Offset(math.cos(a), math.sin(a));
-        addPoint(Offset(c.dx + n.dx * r, c.dy + n.dy * r), n);
-      }
-    }
-
-    edge(Offset(o + r, o), Offset(o + w - r, o), const Offset(0, -1));
-    corner(Offset(o + w - r, o + r), -math.pi / 2);
-    edge(Offset(o + w, o + r), Offset(o + w, o + h - r), const Offset(1, 0));
-    corner(Offset(o + w - r, o + h - r), 0);
-    edge(Offset(o + w - r, o + h), Offset(o + r, o + h), const Offset(0, 1));
-    corner(Offset(o + r, o + h - r), math.pi / 2);
-    edge(Offset(o, o + h - r), Offset(o, o + r), const Offset(-1, 0));
-    corner(Offset(o + r, o + r), math.pi);
-
-    final path = Path();
+    final pts = _magneticContourPoints(
+      rect: Rect.fromLTWH(inset, inset, w, h),
+      radius: radius,
+      press: press,
+      amount: amount,
+      strength: strength,
+      maxExpand: maxExpand,
+      bounds: bounds,
+      center: center,
+    );
     if (pts.length < 3) {
-      path.addRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(o, o, w, h), Radius.circular(r)),
+      final r = math.min(radius, math.min(w, h) / 2);
+      return Path()..addRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(inset, inset, w, h),
+          Radius.circular(r),
+        ),
       );
-      return path;
     }
-    var mid = (pts.last + pts.first) / 2;
-    path.moveTo(mid.dx, mid.dy);
-    for (var i = 0; i < pts.length; i++) {
-      final p = pts[i];
-      final next = pts[(i + 1) % pts.length];
-      final m = (p + next) / 2;
-      path.quadraticBezierTo(p.dx, p.dy, m.dx, m.dy);
-    }
-    path.close();
-    return path;
+    return _smoothClosedPath([for (final p in pts) p.point]);
   }
 
   @override
@@ -508,4 +567,106 @@ class _MagneticClipper extends CustomClipper<Path> {
       old.childSize != childSize ||
       old.bounds != bounds ||
       old.center != center;
+}
+
+/// Рисует кольцо расширения ЗА элементом: расширенный гауссом контур,
+/// залитый [fill] элемента, и кайма только на дуге, где контур реально
+/// выдвинут (disp > 0.8px). Сам элемент поверх не клипится и не двигается.
+class _ExpandRingPainter extends CustomPainter {
+  const _ExpandRingPainter({
+    required this.radius,
+    required this.press,
+    required this.amount,
+    required this.strength,
+    required this.maxExpand,
+    required this.inset,
+    required this.childSize,
+    required this.bounds,
+    required this.center,
+    required this.fill,
+    required this.border,
+  });
+
+  final double radius;
+  final Offset press;
+  final double amount;
+  final double strength;
+  final double maxExpand;
+  final double inset;
+  final Size childSize;
+  final Rect bounds;
+  final Offset center;
+  final Color? fill;
+  final Color? border;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (childSize.width <= 0 || childSize.height <= 0) return;
+    final pts = _magneticContourPoints(
+      rect: Rect.fromLTWH(inset, inset, childSize.width, childSize.height),
+      radius: radius,
+      press: press,
+      amount: amount,
+      strength: strength,
+      maxExpand: maxExpand,
+      bounds: bounds,
+      center: center,
+    );
+    if (pts.length < 3) return;
+
+    final fillColor = fill;
+    if (fillColor != null) {
+      canvas.drawPath(
+        _smoothClosedPath([for (final p in pts) p.point]),
+        Paint()..color = fillColor,
+      );
+    }
+
+    final borderColor = border;
+    if (borderColor != null) {
+      final paint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = borderColor;
+      // Дуги, где контур выдвинут: последовательные точки с disp>0.8.
+      final n = pts.length;
+      var i = 0;
+      while (i < n) {
+        if (pts[i].disp <= 0.8) {
+          i++;
+          continue;
+        }
+        final run = <Offset>[pts[i].point];
+        var j = i + 1;
+        while (j < i + n && pts[j % n].disp > 0.8) {
+          run.add(pts[j % n].point);
+          j++;
+        }
+        if (run.length > 1) {
+          final path = Path()..moveTo(run.first.dx, run.first.dy);
+          for (var k = 1; k < run.length; k++) {
+            path.lineTo(run[k].dx, run[k].dy);
+          }
+          canvas.drawPath(path, paint);
+        }
+        i = j;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ExpandRingPainter old) =>
+      old.press != press ||
+      old.amount != amount ||
+      old.radius != radius ||
+      old.strength != strength ||
+      old.maxExpand != maxExpand ||
+      old.inset != inset ||
+      old.childSize != childSize ||
+      old.bounds != bounds ||
+      old.center != center ||
+      old.fill != fill ||
+      old.border != border;
 }

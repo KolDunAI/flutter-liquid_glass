@@ -216,6 +216,8 @@ class GlassCard extends StatelessWidget {
       maxExpand: 3,
       influence: 180,
       enabled: !light,
+      expandFill: p.glassFill,
+      expandBorder: p.glassBorder,
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: br,
@@ -572,6 +574,8 @@ class _GlassButtonState extends State<GlassButton> {
       maxExpand: 5,
       influence: 90,
       enabled: !light,
+      expandFill: fill,
+      expandBorder: border,
       child: face,
     );
 
@@ -721,6 +725,8 @@ class GlassSegmented<T> extends StatelessWidget {
       radius: 28,
       maxExpand: 4,
       influence: 110,
+      expandFill: p.glassFill,
+      expandBorder: p.glassBorder,
       child: GlassBackdrop(
         borderRadius: BorderRadius.circular(28),
         sigma: p.isOverlay ? Dims.blurOverlay : Dims.blurChip,
