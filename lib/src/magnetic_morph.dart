@@ -263,6 +263,7 @@ class MagneticMorph extends StatefulWidget {
     required this.child,
     this.maxShift = 6,
     this.scaleBoost = 0.07,
+    this.maxGrowth = 9,
     this.influence = 90,
     this.enabled = true,
   });
@@ -274,6 +275,10 @@ class MagneticMorph extends StatefulWidget {
 
   /// Прирост масштаба при полном притяжении (1.0 → 1.07).
   final double scaleBoost;
+
+  /// Абсолютный потолок роста границы с каждой стороны, px: большие
+  /// кнопки (капсулы, вкладки) растут не сильнее маленьких.
+  final double maxGrowth;
 
   /// Радиус притяжения от границ элемента, px: за ним притяжения нет,
   /// внутри — гаусс с σ = influence/2.5. Для кнопки 48px это 72
@@ -336,8 +341,10 @@ class _MagneticMorphState extends State<MagneticMorph> {
           return identity();
         }
         // Ближайший к указателю магнитится сильнее и растёт больше
-        // остальных (winner-take-all); прочие — едва заметно.
-        final isNearest = identical(mp.nearestKey, this);
+        // остальных — но вес «ближайшести» непрерывный (гаусс по разнице
+        // дистанций до ближайшего элемента, ниже после gate): жёсткое
+        // переключение победителя давало скачок масштаба и двойное
+        // мигание при снятии выделения.
 
         // Притяжение — строго по нормальному распределению и только
         // в радиусе `influence` от границ элемента (для кнопки 48px —
@@ -354,9 +361,17 @@ class _MagneticMorphState extends State<MagneticMorph> {
         if (dist2 > radius * radius) return identity();
         final sigma = radius / 2.5;
         final gate = math.exp(-dist2 / (2 * sigma * sigma));
+        // Непрерывный вес ближайшего: 1 уnearest-элемента, плавно
+        // спадает с ростом отставания по дистанции до него.
+        final ownDist = math.sqrt(dist2);
+        final delta = (ownDist - mp.nearestDistance).clamp(
+          0.0,
+          double.infinity,
+        );
+        final winnerWeight = math.exp(-(delta * delta) / (2 * 18 * 18));
         // Дальние кнопки почти не двигаются: слабый отклик — только
         // у непосредственных соседей ближайшей.
-        if (!isNearest && gate < 0.55) return identity();
+        if (winnerWeight < 0.05 && gate < 0.55) return identity();
 
         // Без отрицательного перелёта: обратный ход в минус вызывал
         // второе мигание масштаба при снятии выделения.
@@ -370,10 +385,20 @@ class _MagneticMorphState extends State<MagneticMorph> {
         final v = _local - center;
         final len = v.distance;
         final reach = len < 0.5 ? 0.0 : math.min(1.0, len / 36);
-        final shiftFactor = isNearest ? 2.2 : 0.15;
+        final shiftFactor = 0.15 + (2.2 - 0.15) * winnerWeight;
         final shiftMag = amount * widget.maxShift * shiftFactor * reach;
         final shift = len < 0.5 ? Offset.zero : v * (shiftMag / len);
-        final scale = 1 + widget.scaleBoost * (isNearest ? 2.4 : 0.25) * amount;
+        var scale =
+            1 +
+            widget.scaleBoost * (0.25 + (2.4 - 0.25) * winnerWeight) * amount;
+        // Абсолютный порог роста: граница уходит наружу не больше
+        // чем на maxGrowth px с каждой стороны, какими бы ни были
+        // номинальные размеры элемента.
+        final longest = math.max(size.width, size.height);
+        if (longest > 0) {
+          final cap = 1 + (2 * widget.maxGrowth) / longest;
+          if (scale > cap) scale = cap;
+        }
 
         return Transform(
           alignment: Alignment.center,

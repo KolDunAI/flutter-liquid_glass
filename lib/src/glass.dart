@@ -398,7 +398,10 @@ class _GlassButtonState extends State<GlassButton> {
         final reach = len < 0.5 ? 0.0 : math.min(1.0, len / 36);
         final shiftMag = amount * 3 * 2.2 * reach;
         final shift = len < 0.5 ? Offset.zero : v * (shiftMag / len);
-        final scale = 1 + 0.10 * 2.4 * amount;
+        final scale = math.min(
+          1 + 0.10 * 2.4 * amount,
+          1 + 18 / math.max(base.width, base.height),
+        );
         final visual = Rect.fromCenter(
           center: center + shift,
           width: base.width * scale,
@@ -522,11 +525,12 @@ class _GlassButtonState extends State<GlassButton> {
       fg = p.text;
     }
 
-    // глянец
+    // глянец: только от активного состояния. Hover/_down множители
+    // давали двойной импульс при отпускании (down→up→active), из-за
+    // чего снятие выделения мигало дважды; обратная связь нажатия —
+    // морф-масштаб и заливка, а не глянец.
     var gloss = p.isDark ? 0.10 : 0.45;
     if (on) gloss *= p.isDark ? 2.4 : 1.5;
-    if ((_hover || _focus) && _enabled) gloss *= 1.5;
-    if (_down) gloss *= 0.85;
     gloss = gloss.clamp(0, 0.9);
     final glossColor = tint != null && on
         ? Color.lerp(Colors.white, tint, 0.25)!
@@ -957,7 +961,10 @@ class _SegmentedSegmentState extends State<_SegmentedSegment> {
         final reach = len < 0.5 ? 0.0 : math.min(1.0, len / 36);
         final shiftMag = amount * 3 * 2.2 * reach;
         final shift = len < 0.5 ? Offset.zero : v * (shiftMag / len);
-        final scale = 1 + 0.16 * 2.4 * amount;
+        final scale = math.min(
+          1 + 0.16 * 2.4 * amount,
+          1 + 18 / math.max(base.width, base.height),
+        );
         final visual = Rect.fromCenter(
           center: center + shift,
           width: base.width * scale,
