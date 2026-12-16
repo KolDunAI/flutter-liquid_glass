@@ -391,7 +391,7 @@ class _GlassButtonState extends State<GlassButton> {
       if (_nearOutside && !_proxFired) {
         final base = _pressRect ?? rect;
         final gate = math.exp(-(dist * dist) / (2 * 28.8 * 28.8));
-        final amount = (mp.amount * gate).clamp(-0.25, 1.15);
+        final amount = (mp.amount * gate).clamp(0.0, 1.15);
         final center = base.center;
         final v = mp.point - center;
         final len = v.distance;
@@ -526,7 +526,7 @@ class _GlassButtonState extends State<GlassButton> {
     var gloss = p.isDark ? 0.10 : 0.45;
     if (on) gloss *= p.isDark ? 2.4 : 1.5;
     if ((_hover || _focus) && _enabled) gloss *= 1.5;
-    if (_down) gloss *= 0.6;
+    if (_down) gloss *= 0.85;
     gloss = gloss.clamp(0, 0.9);
     final glossColor = tint != null && on
         ? Color.lerp(Colors.white, tint, 0.25)!
@@ -950,14 +950,14 @@ class _SegmentedSegmentState extends State<_SegmentedSegment> {
         // она доходит до пальца, — момент активации вкладки.
         final base = _pressRect ?? rect;
         final gate = math.exp(-(dist * dist) / (2 * 17.6 * 17.6));
-        final amount = (mp.amount * gate).clamp(-0.25, 1.15);
+        final amount = (mp.amount * gate).clamp(0.0, 1.15);
         final center = base.center;
         final v = mp.point - center;
         final len = v.distance;
         final reach = len < 0.5 ? 0.0 : math.min(1.0, len / 36);
         final shiftMag = amount * 3 * 2.2 * reach;
         final shift = len < 0.5 ? Offset.zero : v * (shiftMag / len);
-        final scale = 1 + 0.10 * 2.4 * amount;
+        final scale = 1 + 0.16 * 2.4 * amount;
         final visual = Rect.fromCenter(
           center: center + shift,
           width: base.width * scale,
@@ -993,7 +993,7 @@ class _SegmentedSegmentState extends State<_SegmentedSegment> {
           onTap: widget.onSelect,
           child: MagneticMorph(
             maxShift: 3,
-            scaleBoost: 0.10,
+            scaleBoost: 0.16,
             influence: 44, // радиус притяжения вкладок меньше, чем у кнопок
             child: AnimatedContainer(
               duration: Motion.quick,
