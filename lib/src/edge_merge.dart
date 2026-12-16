@@ -42,7 +42,7 @@ class EdgeMergeClip extends StatefulWidget {
   /// (сплющивание/растворение) запас не применяется.
   final double overflow;
 
-  static const defaultOverflow = 18.0;
+  static const defaultOverflow = 14.0;
 
   @override
   State<EdgeMergeClip> createState() => _EdgeMergeClipState();
@@ -86,12 +86,19 @@ class _EdgeMergeClipState extends State<EdgeMergeClip> {
             itemRect.right <= vpRect.right &&
             itemRect.bottom <= vpRect.bottom;
         final baseLocal = eff.rect.shift(-itemOrigin);
-        final localRect = fullyInside
-            ? baseLocal.inflate(widget.overflow)
-            : baseLocal;
-        final clipRadius = fullyInside
-            ? eff.radius + widget.overflow
-            : eff.radius;
+        if (fullyInside) {
+          // Полностью видимый объект: только расширенный клип под
+          // морф-увеличение. Обводку не рисуем — у объекта своя,
+          // совпадающая с его заливкой; лишняя рамка по расширенному
+          // прямоугольнику давала несоразмерную кайму вокруг кнопки.
+          return ClipPath(
+            clipper: EdgeMergeClipper(
+              rect: baseLocal.inflate(widget.overflow),
+              radius: eff.radius + widget.overflow,
+            ),
+            child: child,
+          );
+        }
         // Обводка по контуру слияния: на срезанном крае собственная
         // обводка объекта клипится вместе с ним и пропадает — рисуем
         // её по видимой (сплющенной) форме тем же цветом стекла.
@@ -100,15 +107,15 @@ class _EdgeMergeClipState extends State<EdgeMergeClip> {
         return Stack(
           children: [
             ClipPath(
-              clipper: EdgeMergeClipper(rect: localRect, radius: clipRadius),
+              clipper: EdgeMergeClipper(rect: baseLocal, radius: eff.radius),
               child: child,
             ),
             Positioned.fill(
               child: IgnorePointer(
                 child: CustomPaint(
                   painter: _EdgeBorderPainter(
-                    rect: localRect,
-                    radius: clipRadius,
+                    rect: baseLocal,
+                    radius: eff.radius,
                     color: borderColor,
                   ),
                 ),
