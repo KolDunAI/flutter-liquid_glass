@@ -23,7 +23,7 @@ class GlassPalette extends ThemeExtension<GlassPalette> {
     required this.glow,
     required this.solidFill,
     required this.tooltipFill,
-    this.activeFill = const Color(0xFFF454EB),
+    this.activeFill = const Color(0xFFC9A1E5),
     this.isOverlay = false,
   });
 
@@ -59,7 +59,7 @@ class GlassPalette extends ThemeExtension<GlassPalette> {
 
   // Бренд-цвета aurora-палитры (пятна фона): акцентный розовый,
   // фиолетовый, розовый.
-  static const _blue = Color(0xFFF454EB);
+  static const _blue = Color(0xFFC9A1E5);
   static const _sky = Color(0xFF8B5CF6);
   static const _teal = Color(0xFFFF4D8D);
   static const _navy = Color(0xFF1B1233);
@@ -77,12 +77,12 @@ class GlassPalette extends ThemeExtension<GlassPalette> {
     shadow: Color(0x1A0F1E33),
     text: Color(0xFF0E1B2E),
     textMuted: Color(0xFF4A5A72),
-    // Акцент — розовый #F454EB (синий заменён по требованию).
-    accent: Color(0xCCF454EB),
-    activeFill: Color(0xFFF454EB),
+    // Акцент — #C9A1E5 (синий, затем розовый, заменены по требованию).
+    accent: Color(0xCCC9A1E5),
+    activeFill: Color(0xFFC9A1E5),
     highlightFill: Color(0xE6FBFDFF),
     highlightBorder: Color(0xFFFFFFFF),
-    glow: Color(0x33F454EB),
+    glow: Color(0x33C9A1E5),
     solidFill: Color(0xE6EEF3FA),
     tooltipFill: Color(0xF0101A2A),
   );
@@ -101,12 +101,12 @@ class GlassPalette extends ThemeExtension<GlassPalette> {
     shadow: Color(0x4D000000),
     text: Color(0xFFF2F6FC),
     textMuted: Color(0xFF9AA8BD),
-    // Акцент в тёмной теме — тот же розовый #F454EB.
-    accent: Color(0xD9F454EB),
-    activeFill: Color(0xFFF454EB),
+    // Акцент в тёмной теме — тот же #C9A1E5.
+    accent: Color(0xD9C9A1E5),
+    activeFill: Color(0xFFC9A1E5),
     highlightFill: Color(0x30FFFFFF),
     highlightBorder: Color(0xA6FFFFFF),
-    glow: Color(0x33F454EB),
+    glow: Color(0x33C9A1E5),
     solidFill: Color(0xE6132238),
     tooltipFill: Color(0xF0101A2A),
   );
@@ -158,7 +158,7 @@ class GlassPalette extends ThemeExtension<GlassPalette> {
   /// выбранный инструмент/сегмент, как синие тогглы на референсе.
   /// @Deprecated: используйте инстанс-поле [activeFill] своей палитры.
   @Deprecated('Use GlassPalette.activeFill (per-palette accent)')
-  static const activeBlue = Color(0xFFF454EB);
+  static const activeBlue = Color(0xFFC9A1E5);
 
   static const brandBlue = _blue;
   static const brandSky = _sky;

@@ -73,11 +73,14 @@ class _EdgeMergeClipState extends State<EdgeMergeClip> {
         final itemRect = itemOrigin & itemBox.size;
         final vpOrigin = vpBox.localToGlobal(Offset.zero);
         final vpRect = vpOrigin & vpBox.size;
+        final pos = scrollable.position;
         final eff = computeEdgeMerge(
           itemRect: itemRect,
           viewportRect: vpRect,
           axis: widget.axis,
           baseRadius: widget.radius,
+          atStartExtent: pos.pixels <= pos.minScrollExtent + 0.5,
+          atEndExtent: pos.pixels >= pos.maxScrollExtent - 0.5,
         );
         final fullyInside =
             eff.rect == itemRect &&
@@ -150,6 +153,8 @@ double _smooth(double t) {
   required Rect viewportRect,
   required Axis axis,
   required double baseRadius,
+  bool atStartExtent = false,
+  bool atEndExtent = false,
 }) {
   final visible = itemRect.intersect(viewportRect);
   if (visible.isEmpty) return (rect: Rect.zero, radius: baseRadius);
@@ -254,11 +259,17 @@ double _smooth(double t) {
 
   // Фаза 1: объект целиком внутри, но близко к краю — сплющивание
   // в скруглённый прямоугольник, прижатый к краю, ещё до пересечения.
-  if (gapStart >= 0 && gapStart < zone && gapStart <= gapEnd) {
+  // На границах прокрутки (atStartExtent/atEndExtent) фаза отключена:
+  // крайний объект в покое уперся в край полностью видимым — сжимать
+  // «боковые кнопки при прокрутке полосы до конца» не нужно.
+  if (!atStartExtent &&
+      gapStart >= 0 &&
+      gapStart < zone &&
+      gapStart <= gapEnd) {
     final s = _smooth(1 - gapStart / zone);
     return shape(true, 0.45 * s, s);
   }
-  if (gapEnd >= 0 && gapEnd < zone) {
+  if (!atEndExtent && gapEnd >= 0 && gapEnd < zone) {
     final s = _smooth(1 - gapEnd / zone);
     return shape(false, 0.45 * s, s);
   }

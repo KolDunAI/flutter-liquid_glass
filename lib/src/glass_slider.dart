@@ -236,9 +236,15 @@ class _GlassSliderState extends State<GlassSlider> {
                     final dx = local.dx - thumbX;
                     final dy = local.dy - box.size.height / 2;
                     final dist2 = dx * dx + dy * dy;
-                    // Радиус притяжения ползунка мал: только когда палец
-                    // действительно рядом с ползунком (σ 34px, обрезка ~85px).
-                    final gate = math.exp(-dist2 / (2 * 34 * 34));
+                    // Притяжение ползунка — строго локальное: нормальное
+                    // распределение (σ = R/2.5) с жёсткой обрезкой на
+                    // радиусе R=64px от центра ползунка. Дальние слайдеры
+                    // не реагируют вообще.
+                    const magRadius = 64.0;
+                    const magSigma = magRadius / 2.5;
+                    final gate = dist2 > magRadius * magRadius
+                        ? 0.0
+                        : math.exp(-dist2 / (2 * magSigma * magSigma));
                     magAmount = (mp.amount * gate).clamp(0.0, 1.0);
                     magOffset = (dx * 0.30 * magAmount).clamp(-7.0, 7.0);
                     magScale = 1 + 0.20 * magAmount;
