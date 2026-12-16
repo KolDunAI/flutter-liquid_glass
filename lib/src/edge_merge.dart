@@ -23,6 +23,7 @@ class EdgeMergeClip extends StatefulWidget {
     this.radius = 16,
     this.enabled = true,
     this.borderColor,
+    this.overflow = defaultOverflow,
   });
 
   final Widget child;
@@ -34,6 +35,14 @@ class EdgeMergeClip extends StatefulWidget {
 
   /// Цвет обводки по контуру слияния; по умолчанию — glassBorder палитры.
   final Color? borderColor;
+
+  /// Запас клипа вокруг полностью видимого объекта: увеличенная
+  /// притяжением кнопка выходит за свой лэйаут-прямоугольник поверх
+  /// соседей/контейнера и не должна срезаться клипом. У краёв
+  /// (сплющивание/растворение) запас не применяется.
+  final double overflow;
+
+  static const defaultOverflow = 18.0;
 
   @override
   State<EdgeMergeClip> createState() => _EdgeMergeClipState();
@@ -70,7 +79,19 @@ class _EdgeMergeClipState extends State<EdgeMergeClip> {
           axis: widget.axis,
           baseRadius: widget.radius,
         );
-        final localRect = eff.rect.shift(-itemOrigin);
+        final fullyInside =
+            eff.rect == itemRect &&
+            itemRect.left >= vpRect.left &&
+            itemRect.top >= vpRect.top &&
+            itemRect.right <= vpRect.right &&
+            itemRect.bottom <= vpRect.bottom;
+        final baseLocal = eff.rect.shift(-itemOrigin);
+        final localRect = fullyInside
+            ? baseLocal.inflate(widget.overflow)
+            : baseLocal;
+        final clipRadius = fullyInside
+            ? eff.radius + widget.overflow
+            : eff.radius;
         // Обводка по контуру слияния: на срезанном крае собственная
         // обводка объекта клипится вместе с ним и пропадает — рисуем
         // её по видимой (сплющенной) форме тем же цветом стекла.
@@ -79,7 +100,7 @@ class _EdgeMergeClipState extends State<EdgeMergeClip> {
         return Stack(
           children: [
             ClipPath(
-              clipper: EdgeMergeClipper(rect: localRect, radius: eff.radius),
+              clipper: EdgeMergeClipper(rect: localRect, radius: clipRadius),
               child: child,
             ),
             Positioned.fill(
@@ -87,7 +108,7 @@ class _EdgeMergeClipState extends State<EdgeMergeClip> {
                 child: CustomPaint(
                   painter: _EdgeBorderPainter(
                     rect: localRect,
-                    radius: eff.radius,
+                    radius: clipRadius,
                     color: borderColor,
                   ),
                 ),
@@ -141,9 +162,10 @@ double _smooth(double t) {
   ({Rect rect, double radius}) shape(
     bool atStart,
     double shrinkFrac,
-    double radiusT,
-  ) {
-    final Rect rect;
+    double radiusT, {
+    double crossShrink = 0,
+  }) {
+    Rect rect;
     if (isV) {
       final shrink = visible.height * shrinkFrac;
       rect = atStart
@@ -179,6 +201,27 @@ double _smooth(double t) {
               visible.bottom,
             );
     }
+    // После порога объект уменьшается и по поперечной оси (высота
+    // кнопки в горизонтальном доке): сжимается к центру, пока не исчезнет.
+    if (crossShrink > 0) {
+      if (isV) {
+        final dw = rect.width * crossShrink / 2;
+        rect = Rect.fromLTRB(
+          rect.left + dw,
+          rect.top,
+          rect.right - dw,
+          rect.bottom,
+        );
+      } else {
+        final dh = rect.height * crossShrink / 2;
+        rect = Rect.fromLTRB(
+          rect.left,
+          rect.top + dh,
+          rect.right,
+          rect.bottom - dh,
+        );
+      }
+    }
     if (rect.width <= 0.5 || rect.height <= 0.5) {
       return (rect: Rect.zero, radius: baseRadius);
     }
@@ -189,16 +232,17 @@ double _smooth(double t) {
 
   const zone = 30.0;
 
-  // Фаза 2: объект выходит за край — растворение в край.
+  // Фаза 2: объект выходит за край — растворение в край; после порога
+  // уменьшается и по поперечной оси (высота), сходя на нет у края.
   if (outStart > 0 && outStart >= outEnd) {
     final frac = (outStart / itemMain).clamp(0.0, 1.0);
     final tExit = _smooth((frac - 0.12) / 0.78);
-    return shape(true, 0.45 + 0.47 * tExit, 1.0);
+    return shape(true, 0.45 + 0.47 * tExit, 1.0, crossShrink: 0.75 * tExit);
   }
   if (outEnd > 0) {
     final frac = (outEnd / itemMain).clamp(0.0, 1.0);
     final tExit = _smooth((frac - 0.12) / 0.78);
-    return shape(false, 0.45 + 0.47 * tExit, 1.0);
+    return shape(false, 0.45 + 0.47 * tExit, 1.0, crossShrink: 0.75 * tExit);
   }
 
   // Фаза 1: объект целиком внутри, но близко к краю — сплющивание
@@ -227,7 +271,10 @@ class EdgeMergeClipper extends CustomClipper<Path> {
 
   @override
   Path getClip(Size size) {
-    final r = rect.intersect(Offset.zero & size);
+    // Без пересечения с size: при полностью видимом объекте rect
+    // расширен на overflow под морф-увеличение — клипить по размеру
+    // лэйаута нельзя, иначе увеличенная кнопка срежется.
+    final r = rect;
     if (r.isEmpty || r.width <= 0 || r.height <= 0) return Path();
     final rad = math.min(radius, math.min(r.width, r.height) / 2);
     return Path()
@@ -255,7 +302,7 @@ class _EdgeBorderPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final r = rect.intersect(Offset.zero & size);
+    final r = rect;
     if (r.isEmpty || r.width <= 0 || r.height <= 0) return;
     final rad = math.min(radius, math.min(r.width, r.height) / 2);
     if (rad <= 0) return;

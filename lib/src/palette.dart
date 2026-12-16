@@ -23,6 +23,7 @@ class GlassPalette extends ThemeExtension<GlassPalette> {
     required this.glow,
     required this.solidFill,
     required this.tooltipFill,
+    this.activeFill = const Color(0xFF0A5CFF),
     this.isOverlay = false,
   });
 
@@ -44,6 +45,12 @@ class GlassPalette extends ThemeExtension<GlassPalette> {
   /// «Solid»-стекло для диалогов и шторок операций (≈ 90 %).
   final Color solidFill;
   final Color tooltipFill;
+
+  /// Сплошная насыщенная заливка активного/выбранного состояния
+  /// (инструмент, сегмент, выбранный слой) + её свечение. Настраивается
+  /// под приложение: `GlassPalette.dark.copyWith(activeFill: ...)` —
+  /// акцентная тема каждого приложения своя, библиотека одна.
+  final Color activeFill;
 
   /// true — палитра «без фона» для панелей поверх холста (гайд 3.3).
   final bool isOverlay;
@@ -71,6 +78,7 @@ class GlassPalette extends ThemeExtension<GlassPalette> {
     textMuted: Color(0xFF4A5A72),
     // Акцент — индиго между синим и фиолетовым пятнами aurora.
     accent: Color(0xCC4F46E5),
+    activeFill: Color(0xFF0A5CFF),
     highlightFill: Color(0xE6FBFDFF),
     highlightBorder: Color(0xFFFFFFFF),
     glow: Color(0x334F46E5),
@@ -94,6 +102,7 @@ class GlassPalette extends ThemeExtension<GlassPalette> {
     textMuted: Color(0xFF9AA8BD),
     // Акцент в тёмной теме — лавандовый белый под фиолетовое пятно.
     accent: Color(0xD9EDE9FF),
+    activeFill: Color(0xFF2F7BFF),
     highlightFill: Color(0x30FFFFFF),
     highlightBorder: Color(0xA6FFFFFF),
     glow: Color(0x33EDE9FF),
@@ -115,6 +124,7 @@ class GlassPalette extends ThemeExtension<GlassPalette> {
           text: Colors.white,
           textMuted: const Color(0xFFD6DCE5),
           accent: accent,
+          activeFill: activeFill,
           highlightFill: const Color(0x59000000),
           highlightBorder: highlightBorder,
           glow: glow,
@@ -134,6 +144,7 @@ class GlassPalette extends ThemeExtension<GlassPalette> {
           text: const Color(0xFF050B14),
           textMuted: const Color(0xFF22324A),
           accent: accent,
+          activeFill: activeFill,
           highlightFill: const Color(0xA6FFFFFF),
           highlightBorder: highlightBorder,
           glow: glow,
@@ -144,6 +155,8 @@ class GlassPalette extends ThemeExtension<GlassPalette> {
 
   /// Сплошная насыщенная заливка активного состояния (Liquid Glass):
   /// выбранный инструмент/сегмент, как синие тогглы на референсе.
+  /// @Deprecated: используйте инстанс-поле [activeFill] своей палитры.
+  @Deprecated('Use GlassPalette.activeFill (per-palette accent)')
   static const activeBlue = Color(0xFF0A5CFF);
 
   static const brandBlue = _blue;
@@ -154,8 +167,49 @@ class GlassPalette extends ThemeExtension<GlassPalette> {
   static GlassPalette of(BuildContext context) =>
       Theme.of(context).extension<GlassPalette>()!;
 
+  /// Копия с заменой ролей — так приложение задаёт СВОЙ акцент
+  /// (и любые роли), не трогая базовую палитру:
+  /// `final p = GlassPalette.dark.copyWith(activeFill: Color(0xFFFF4D8D));`
   @override
-  GlassPalette copyWith() => this;
+  GlassPalette copyWith({
+    Brightness? brightness,
+    Color? backgroundTop,
+    Color? backgroundBottom,
+    List<Color>? blobs,
+    Color? glassFill,
+    Color? glassBorder,
+    Color? glassHighlight,
+    Color? shadow,
+    Color? text,
+    Color? textMuted,
+    Color? accent,
+    Color? activeFill,
+    Color? highlightFill,
+    Color? highlightBorder,
+    Color? glow,
+    Color? solidFill,
+    Color? tooltipFill,
+    bool? isOverlay,
+  }) => GlassPalette(
+    brightness: brightness ?? this.brightness,
+    backgroundTop: backgroundTop ?? this.backgroundTop,
+    backgroundBottom: backgroundBottom ?? this.backgroundBottom,
+    blobs: blobs ?? this.blobs,
+    glassFill: glassFill ?? this.glassFill,
+    glassBorder: glassBorder ?? this.glassBorder,
+    glassHighlight: glassHighlight ?? this.glassHighlight,
+    shadow: shadow ?? this.shadow,
+    text: text ?? this.text,
+    textMuted: textMuted ?? this.textMuted,
+    accent: accent ?? this.accent,
+    activeFill: activeFill ?? this.activeFill,
+    highlightFill: highlightFill ?? this.highlightFill,
+    highlightBorder: highlightBorder ?? this.highlightBorder,
+    glow: glow ?? this.glow,
+    solidFill: solidFill ?? this.solidFill,
+    tooltipFill: tooltipFill ?? this.tooltipFill,
+    isOverlay: isOverlay ?? this.isOverlay,
+  );
 
   @override
   GlassPalette lerp(GlassPalette? other, double t) {
@@ -176,6 +230,7 @@ class GlassPalette extends ThemeExtension<GlassPalette> {
       text: c(text, other.text),
       textMuted: c(textMuted, other.textMuted),
       accent: c(accent, other.accent),
+      activeFill: c(activeFill, other.activeFill),
       highlightFill: c(highlightFill, other.highlightFill),
       highlightBorder: c(highlightBorder, other.highlightBorder),
       glow: c(glow, other.glow),

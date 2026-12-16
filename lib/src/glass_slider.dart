@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -61,16 +62,66 @@ class _GlassSliderState extends State<GlassSlider> {
     return (div != null && div > 0) ? 1 / div : 0.01;
   }
 
+  // Плавный ход: отображаемая позиция ползунка пружиной догоняет
+  // целевую (тап по треку / значение извне), при драге — с лёгким
+  // отставанием за пальцем. Тикер живёт только пока идёт доводка.
+  late double _displayFraction;
+  double _displayVel = 0;
+  Ticker? _ticker;
+  Duration? _lastTick;
+
   @override
   void initState() {
     super.initState();
     if (widget.focusNode == null) _ownFocus = FocusNode();
+    _displayFraction = _fraction;
+  }
+
+  @override
+  void didUpdateWidget(GlassSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((_fraction - _displayFraction).abs() > 0.0005) _startTicker();
   }
 
   @override
   void dispose() {
+    _ticker?.dispose();
     _ownFocus?.dispose();
     super.dispose();
+  }
+
+  void _startTicker() {
+    _ticker ??= Ticker(_onTick);
+    if (!_ticker!.isActive) {
+      _lastTick = null;
+      _ticker!.start();
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    final last = _lastTick;
+    _lastTick = elapsed;
+    var dt = last == null ? 0.016 : (elapsed - last).inMicroseconds / 1e6;
+    if (dt <= 0) dt = 0.016;
+    dt = dt.clamp(0.001, 0.05);
+    final target = _fraction;
+    for (var i = 0; i < 2; i++) {
+      final h = dt / 2;
+      // k=280, ζ≈0.9: почти без перелёта, доводка ~200мс.
+      final a = (target - _displayFraction) * 280 - _displayVel * 30.1;
+      _displayVel += a * h;
+      _displayFraction = (_displayFraction + _displayVel * h).clamp(0.0, 1.0);
+    }
+    if ((target - _displayFraction).abs() < 0.0006 &&
+        _displayVel.abs() < 0.003) {
+      _displayFraction = target;
+      _displayVel = 0;
+      setState(() {});
+      _ticker?.stop(canceled: true);
+      _lastTick = null;
+      return;
+    }
+    setState(() {});
   }
 
   double? get _width {
@@ -181,7 +232,7 @@ class _GlassSliderState extends State<GlassSlider> {
                     final local = box.globalToLocal(mp.point);
                     const inset = 17.0;
                     final thumbX =
-                        inset + _fraction * (box.size.width - 2 * inset);
+                        inset + _displayFraction * (box.size.width - 2 * inset);
                     final dx = local.dx - thumbX;
                     final dy = local.dy - box.size.height / 2;
                     final dist2 = dx * dx + dy * dy;
@@ -195,7 +246,7 @@ class _GlassSliderState extends State<GlassSlider> {
                   return CustomPaint(
                     size: Size.infinite,
                     painter: _GlassSliderPainter(
-                      fraction: _fraction,
+                      fraction: _displayFraction,
                       focused: _focused,
                       dragging: _dragging,
                       thumbOffset: magOffset,

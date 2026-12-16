@@ -197,7 +197,11 @@ class GlassCard extends StatelessWidget {
     // Мутное стекло: подложка под карточкой размывается (σ22 обычная,
     // σ18 solid, σ16 у overlay-панелей поверх холста). Зерно сюда больше
     // не кладём — раньше оно давало «шершавую текстуру» поверх холста.
+    // Содержимое НЕ клипится рамкой карточки (Clip.none): увеличенная
+    // притяжением кнопка у края выходит поверх контейнера и не срезается
+    // его границами. Клипится только слой заливки (внутри GlassBackdrop).
     Widget body = Stack(
+      clipBehavior: Clip.none,
       children: [
         Positioned.fill(
           child: GlassBackdrop(
@@ -265,6 +269,7 @@ class GlassButton extends StatefulWidget {
     this.danger = false,
     this.glow = false,
     this.bare = false,
+    this.flat = false,
   });
 
   /// Текст (число) вместо значка — например, число сторон многоугольника.
@@ -281,6 +286,11 @@ class GlassButton extends StatefulWidget {
   /// ей нужен собственный backdrop-blur. Внутри карточек блюр не делается —
   /// карточка уже размыла фон, вложенный проход только грузит GPU.
   final bool bare;
+
+  /// Иконка без круглой подложки: голая иконка на контейнере, выделение —
+  /// скруглённая плитка под иконкой. Действует только в icon-only режиме
+  /// (без label); с подписью кнопка остаётся капсулой.
+  final bool flat;
 
   /// Фиксированная ширина (капсула): «док» правой панели растягивает
   /// кнопки при приближении указателя.
@@ -443,7 +453,6 @@ class _GlassButtonState extends State<GlassButton> {
 
   static const dangerFill = Color(0xFFB3261E);
   static const dangerBorder = Color(0xFFE5534B);
-  static const glowBlue = GlassPalette.activeBlue;
 
   @override
   Widget build(BuildContext context) {
@@ -453,6 +462,7 @@ class _GlassButtonState extends State<GlassButton> {
     final tint = widget.tint;
     final size = widget.small ? Dims.roundButtonSmall : Dims.roundButton;
     final iconSize = widget.small ? 18.0 : 20.0;
+    final flatIcon = widget.flat && widget.label == null;
 
     Color fill;
     Color border;
@@ -463,8 +473,8 @@ class _GlassButtonState extends State<GlassButton> {
     } else if (on) {
       // Активное состояние — сплошной насыщенный синий (Liquid Glass),
       // глянец сверху уже даёт объём; анимируется AnimatedContainer.
-      fill = GlassPalette.activeBlue;
-      border = GlassPalette.activeBlue;
+      fill = p.activeFill;
+      border = p.activeFill;
     } else {
       fill = p.isDark || p.isOverlay
           ? p.glassFill
@@ -486,8 +496,15 @@ class _GlassButtonState extends State<GlassButton> {
       fill = hot ? Color.lerp(dangerFill, Colors.white, 0.08)! : dangerFill;
       border = dangerBorder;
     } else if (widget.glow && _enabled) {
-      fill = hot ? Color.lerp(glowBlue, Colors.white, 0.12)! : glowBlue;
-      border = Color.lerp(glowBlue, Colors.white, hot ? 0.6 : 0.35)!;
+      fill = hot ? Color.lerp(p.activeFill, Colors.white, 0.12)! : p.activeFill;
+      border = Color.lerp(p.activeFill, Colors.white, hot ? 0.6 : 0.35)!;
+    }
+    if (flatIcon && !widget.danger && !widget.glow) {
+      // Без круглой подложки: прозрачно в покое, плитка при hover/active.
+      fill = on
+          ? p.activeFill
+          : (hot ? p.glassFill.withValues(alpha: 0.65) : Colors.transparent);
+      border = Colors.transparent;
     }
 
     Color fg;
@@ -516,7 +533,7 @@ class _GlassButtonState extends State<GlassButton> {
         : Colors.white;
 
     final hasLabel = widget.label != null;
-    final radius = hasLabel ? 40.0 : size / 2;
+    final radius = hasLabel ? 40.0 : (flatIcon ? 14.0 : size / 2);
     final br = BorderRadius.circular(radius);
 
     Widget content = hasLabel
@@ -551,30 +568,37 @@ class _GlassButtonState extends State<GlassButton> {
     final Duration d = Motion.of(context, Motion.micro, light: light);
     // Тень — отдельным слоем снаружи: GlassBackdrop обрежет всё внутри
     // себя по радиусу кнопки, а тень обязана выходить за контур.
-    final shadows = <BoxShadow>[
-      if (widget.glow && _enabled) ...[
-        BoxShadow(
-          color: glowBlue.withValues(alpha: hot ? 0.85 : 0.55),
-          blurRadius: hot ? 26 : 14,
-          spreadRadius: hot ? 3 : 0.5,
-        ),
-        if (hot)
-          BoxShadow(
-            color: glowBlue.withValues(alpha: 0.4),
-            blurRadius: 44,
-            spreadRadius: 6,
-          ),
-      ] else if (widget.danger && _enabled && hot)
-        BoxShadow(color: dangerBorder.withValues(alpha: 0.45), blurRadius: 12)
-      else if (on && !light)
-        BoxShadow(
-          color: tint != null
-              ? tint.withValues(alpha: 0.3)
-              : GlassPalette.activeBlue.withValues(alpha: 0.35),
-          blurRadius: 12,
-          offset: p.isDark ? Offset.zero : const Offset(0, 3),
-        ),
-    ];
+    final shadows = flatIcon && !on && !widget.glow
+        ? <BoxShadow>[]
+        : <BoxShadow>[
+            if (widget.glow && _enabled) ...[
+              BoxShadow(
+                color: p.activeFill.withValues(alpha: hot ? 0.85 : 0.55),
+                blurRadius: hot ? 26 : 14,
+                spreadRadius: hot ? 3 : 0.5,
+              ),
+              if (hot)
+                BoxShadow(
+                  color: p.activeFill.withValues(alpha: 0.4),
+                  blurRadius: 44,
+                  spreadRadius: 6,
+                ),
+            ] else if (widget.danger && _enabled && hot)
+              BoxShadow(
+                color: dangerBorder.withValues(alpha: 0.45),
+                blurRadius: 12,
+              )
+            else if (on && !light)
+              // Свечение активного состояния акцентным цветом.
+              BoxShadow(
+                color: tint != null
+                    ? tint.withValues(alpha: 0.3)
+                    : p.activeFill.withValues(alpha: 0.55),
+                blurRadius: 16,
+                spreadRadius: 1,
+                offset: p.isDark ? Offset.zero : const Offset(0, 3),
+              ),
+          ];
     // размер — без анимации (твин между «по содержимому» и фиксированной
     // шириной даёт бесконечность); анимируются только цвета и свежение
     Widget face = AnimatedContainer(
@@ -589,7 +613,7 @@ class _GlassButtonState extends State<GlassButton> {
         borderRadius: br,
         border: Border.all(color: border, width: tint != null && on ? 1.3 : 1),
       ),
-      foregroundDecoration: light
+      foregroundDecoration: (light || flatIcon)
           ? null
           : BoxDecoration(
               borderRadius: br,
@@ -623,6 +647,7 @@ class _GlassButtonState extends State<GlassButton> {
           !widget.danger &&
           !widget.glow &&
           !solidOn &&
+          !flatIcon &&
           (p.isOverlay || widget.bare),
       child: face,
     );
@@ -820,7 +845,13 @@ class GlassSegmented<T> extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          color: p.glassFill,
+          // Акцент растянут на весь родительский блок: весь трек
+          // сегментов тонирован активным цветом, выбранный сегмент —
+          // сплошной заливкой со свечением.
+          color: Color.alphaBlend(
+            p.activeFill.withValues(alpha: 0.12),
+            p.glassFill,
+          ),
           borderRadius: BorderRadius.circular(28),
           border: Border.all(color: p.glassBorder),
         ),
@@ -975,13 +1006,22 @@ class _SegmentedSegmentState extends State<_SegmentedSegment> {
               decoration: BoxDecoration(
                 // Выбранный сегмент — сплошной синий, как тогглы
                 // на референсе; белый глиф и подпись.
-                color: selected ? GlassPalette.activeBlue : Colors.transparent,
+                color: selected ? p.activeFill : Colors.transparent,
                 borderRadius: BorderRadius.circular(22),
                 border: Border.all(
-                  color: selected
-                      ? GlassPalette.activeBlue
-                      : Colors.transparent,
+                  color: selected ? p.activeFill : Colors.transparent,
                 ),
+                // Свечение выбранного сегмента акцентным цветом.
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: p.activeFill.withValues(alpha: 0.5),
+                          blurRadius: 16,
+                          spreadRadius: 1,
+                          offset: const Offset(0, 4),
+                        ),
+                      ]
+                    : null,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,

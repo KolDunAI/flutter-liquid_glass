@@ -30,6 +30,20 @@ MaterialApp(
 )
 ```
 
+## Свой акцентный цвет
+
+Активные состояния (кнопки, сегменты, выбранный слой), их свечение
+и тонировка родительских блоков берутся из роли `activeFill` палитры.
+Каждое приложение задаёт свой цвет одной строкой:
+
+```dart
+final myPalette = GlassPalette.dark.copyWith(
+  activeFill: const Color(0xFFFF4D8D),
+  accent: const Color(0xFFFF8FAB),
+);
+MaterialApp(theme: buildTheme(myPalette), ...)
+```
+
 ## Что внутри
 
 | Файл | Что |
