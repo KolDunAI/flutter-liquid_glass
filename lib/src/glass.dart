@@ -270,7 +270,13 @@ class GlassButton extends StatefulWidget {
     this.glow = false,
     this.bare = false,
     this.flat = false,
+    this.pinnable = false,
   });
+
+  /// Кнопка-переключатель, которая может «закрепиться» (инструмент,
+  /// режим): только такие увеличиваются при нажатии и тянутся к
+  /// указателю. Обычные действия не меняют размер при нажатии.
+  final bool pinnable;
 
   /// Текст (число) вместо значка — например, число сторон многоугольника.
   final String? glyph;
@@ -324,41 +330,73 @@ class GlassButton extends StatefulWidget {
   State<GlassButton> createState() => _GlassButtonState();
 }
 
-class _GlassButtonState extends State<GlassButton> {
-  bool _hover = false;
-  bool _focus = false;
-  bool _down = false;
+/// Единый масштаб нажатия/активации: активированный элемент (активный
+/// или нажатый) увеличивается до «нажимного» размера — один масштаб для
+/// кнопок инструментов и сегментов-вкладок.
+const double kGlassPressedScale = 1.10;
 
-  // Проксимити-нажатие: указатель зажат рядом с кнопкой (не на ней).
+/// Проксимити-нажатие (активация, когда палец рядом с элементом, но не на
+/// нём). Выключено: кнопка нажимается только касанием её видимой формы.
+bool kGlassProximityPress = false;
+
+/// Общая логика проксимити-нажатия: палец/курсор зажат рядом с элементом
+/// (≤16px от его границ) — элемент визуально нажат и активируется в момент,
+/// когда выросшая морфой визуальная граница доходит до пальца; проксимити
+/// срабатывает только у ближайшего к указателю элемента. Одна реализация
+/// для кнопок инструментов и сегментов-вкладок (ранее было две копии).
+/// Выключенный элемент (ppEnabled = false) не реагирует и не анимируется —
+/// то же правило, что у кнопок инструментов.
+mixin ProximityPress<T extends StatefulWidget> on State<T> {
   bool _nearPressed = false;
   bool _nearOutside = false;
   bool _proxFired = false;
   Rect? _pressRect;
+  bool _ppDown = false;
+
+  /// Взаимодействие включено: выключенный элемент не реагирует на
+  /// проксимити-нажатие и не анимируется.
+  bool get ppEnabled;
+
+  /// Радиус притяжения: sigma гейта = ppInfluence/2.5.
+  double get ppInfluence;
+
+  /// Буст масштаба морфы для расчёта досягаемости активации.
+  double get ppScaleBoost;
+
+  /// Активация элемента.
+  void ppActivate();
+
+  /// Визуальная реакция на нажатие (отдельный флаг + перестроение).
+  void ppSetPressed(bool down) {
+    if (_ppDown == down) return;
+    _ppDown = down;
+    setState(() {});
+  }
+
+  bool get ppPressed => _ppDown;
 
   @override
   void initState() {
     super.initState();
-    MagneticPointer.instance.revision.addListener(_onGlobalPointer);
+    MagneticPointer.instance.revision.addListener(ppOnGlobalPointer);
   }
 
   @override
   void dispose() {
-    MagneticPointer.instance.revision.removeListener(_onGlobalPointer);
+    MagneticPointer.instance.revision.removeListener(ppOnGlobalPointer);
     super.dispose();
   }
 
-  /// Палец/курсор рядом с кнопкой (≤24px от её границ): кнопка визуально
-  /// нажата и тянется к указателю (морфа снаружи). Если нажатие началось
-  /// ВНЕ кнопки, а отпущено всё ещё рядом — кнопка активируется:
-  /// целиться можно приблизительно, попадание не обязано быть пиксель-в-пиксель.
-  void _onGlobalPointer() {
+  void ppOnGlobalPointer() {
     if (!mounted) return;
     final mp = MagneticPointer.instance;
-    if (!_enabled || !mp.hasPoint) {
+    if (!kGlassProximityPress || !ppEnabled || !mp.hasPoint) {
       if (_nearPressed) {
         _nearPressed = false;
         _nearOutside = false;
-        setState(() => _down = false);
+        _proxFired = false;
+        _pressRect = null;
+        ppSetPressed(false);
       }
       return;
     }
@@ -372,25 +410,24 @@ class _GlassButtonState extends State<GlassButton> {
         ? rect.top - mp.point.dy
         : (mp.point.dy > rect.bottom ? mp.point.dy - rect.bottom : 0.0);
     final dist = math.sqrt(dx * dx + dy * dy);
-    final near = dist <= 24;
-    // Проксимити срабатывает только у ближайшей к указателю кнопки:
-    // соседние в радиусе 24px не должны нажиматься одновременно.
+    final near = dist <= 16;
     final isNearest = dist <= mp.nearestDistance + 0.5;
     if (mp.isDown && near && isNearest) {
       if (!_nearPressed) {
         _nearPressed = true;
         _nearOutside = dist > 0.5;
         _proxFired = false;
-        _pressRect = rect; // раскладка на момент нажатия (amount ещё мал)
-        setState(() => _down = true);
-      } else if (!_down) {
-        setState(() => _down = true);
+        _pressRect = rect;
+        ppSetPressed(true);
+      } else if (!ppPressed) {
+        ppSetPressed(true);
       }
       // Активация — в момент, когда выросшая от морфы визуальная граница
-      // кнопки доходит до точки пальца.
+      // доходит до точки пальца; sigma — как у морфы: influence/2.5.
       if (_nearOutside && !_proxFired) {
         final base = _pressRect ?? rect;
-        final gate = math.exp(-(dist * dist) / (2 * 28.8 * 28.8));
+        final sigma = ppInfluence / 2.5;
+        final gate = math.exp(-(dist * dist) / (2 * sigma * sigma));
         final amount = (mp.amount * gate).clamp(0.0, 1.15);
         final center = base.center;
         final v = mp.point - center;
@@ -399,7 +436,7 @@ class _GlassButtonState extends State<GlassButton> {
         final shiftMag = amount * 3 * 2.2 * reach;
         final shift = len < 0.5 ? Offset.zero : v * (shiftMag / len);
         final scale = math.min(
-          1 + 0.10 * 2.4 * amount,
+          1 + ppScaleBoost * 2.4 * amount,
           1 + 18 / math.max(base.width, base.height),
         );
         final visual = Rect.fromCenter(
@@ -409,23 +446,41 @@ class _GlassButtonState extends State<GlassButton> {
         );
         if (visual.inflate(2).contains(mp.point)) {
           _proxFired = true;
-          _activate();
+          ppActivate();
         }
       }
     } else if (!mp.isDown && _nearPressed) {
       // Быстрый тап: расширение не успело дойти до пальца — срабатываем
-      // на отпускании рядом (иначе короткие нажатия терялись бы).
+      // на отпускании рядом.
       final fire = _nearOutside && !_proxFired && near && isNearest;
       _nearPressed = false;
       _nearOutside = false;
       _proxFired = false;
       _pressRect = null;
-      setState(() => _down = false);
-      if (fire) _activate();
-    } else if (_nearPressed && mp.isDown && !near && _down) {
-      setState(() => _down = false);
+      ppSetPressed(false);
+      if (fire) ppActivate();
+    } else if (_nearPressed && mp.isDown && !near && ppPressed) {
+      ppSetPressed(false);
     }
   }
+}
+
+class _GlassButtonState extends State<GlassButton>
+    with ProximityPress<GlassButton> {
+  bool _hover = false;
+  bool _focus = false;
+
+  @override
+  bool get ppEnabled => _enabled;
+
+  @override
+  double get ppInfluence => 36;
+
+  @override
+  double get ppScaleBoost => 0.10;
+
+  @override
+  void ppActivate() => _activate();
 
   bool get _enabled => widget.onPressed != null;
 
@@ -572,37 +627,48 @@ class _GlassButtonState extends State<GlassButton> {
     final Duration d = Motion.of(context, Motion.micro, light: light);
     // Тень — отдельным слоем снаружи: GlassBackdrop обрежет всё внутри
     // себя по радиусу кнопки, а тень обязана выходить за контур.
-    final shadows = flatIcon && !on && !widget.glow
-        ? <BoxShadow>[]
-        : <BoxShadow>[
-            if (widget.glow && _enabled) ...[
-              BoxShadow(
-                color: p.activeFill.withValues(alpha: hot ? 0.85 : 0.55),
-                blurRadius: hot ? 26 : 14,
-                spreadRadius: hot ? 3 : 0.5,
-              ),
-              if (hot)
-                BoxShadow(
-                  color: p.activeFill.withValues(alpha: 0.4),
-                  blurRadius: 44,
-                  spreadRadius: 6,
-                ),
-            ] else if (widget.danger && _enabled && hot)
-              BoxShadow(
-                color: dangerBorder.withValues(alpha: 0.45),
-                blurRadius: 12,
-              )
-            else if (on && !light)
-              // Свечение активного состояния акцентным цветом.
-              BoxShadow(
-                color: tint != null
-                    ? tint.withValues(alpha: 0.3)
-                    : p.activeFill.withValues(alpha: 0.55),
-                blurRadius: 16,
-                spreadRadius: 1,
-                offset: p.isDark ? Offset.zero : const Offset(0, 3),
-              ),
-          ];
+    //
+    // Список теней ВСЕГДА одной длины, а гаснет только АЛЬФА цвета:
+    // при lerp списка `BoxShadow.scale` сохраняет альфу, и тень
+    // схлопывалась в один кадр (видимое «мигание» свечения при снятии
+    // активного состояния). С постоянной длиной альфа ler-ится плавно.
+    Color s0Color;
+    double s0Alpha;
+    double s0Blur;
+    double s0Spread;
+    Offset s0Offset = Offset.zero;
+    double s1Alpha = 0;
+    if (widget.glow && _enabled) {
+      s0Color = p.activeFill;
+      s0Alpha = hot ? 0.85 : 0.55;
+      s0Blur = hot ? 26 : 14;
+      s0Spread = hot ? 3 : 0.5;
+      s1Alpha = hot ? 0.4 : 0;
+    } else if (widget.danger && _enabled) {
+      s0Color = dangerBorder;
+      s0Alpha = hot ? 0.45 : 0;
+      s0Blur = 12;
+      s0Spread = 0;
+    } else {
+      s0Color = tint ?? p.activeFill;
+      s0Alpha = on && !light ? (tint != null ? 0.3 : 0.55) : 0;
+      s0Blur = 16;
+      s0Spread = 1;
+      s0Offset = on && !light && !p.isDark ? const Offset(0, 3) : Offset.zero;
+    }
+    final shadows = <BoxShadow>[
+      BoxShadow(
+        color: s0Color.withValues(alpha: s0Alpha),
+        blurRadius: s0Blur,
+        spreadRadius: s0Spread,
+        offset: s0Offset,
+      ),
+      BoxShadow(
+        color: p.activeFill.withValues(alpha: s1Alpha),
+        blurRadius: 44,
+        spreadRadius: 6,
+      ),
+    ];
     // размер — без анимации (твин между «по содержимому» и фиксированной
     // шириной даёт бесконечность); анимируются только цвета и свежение
     Widget face = AnimatedContainer(
@@ -727,30 +793,47 @@ class _GlassButtonState extends State<GlassButton> {
           },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapDown: _enabled ? (_) => setState(() => _down = true) : null,
-            onTapCancel: () => setState(() => _down = false),
-            onTapUp: (_) => setState(() => _down = false),
+            onTapDown: _enabled ? (_) => ppSetPressed(true) : null,
+            onTapCancel: () => ppSetPressed(false),
+            onTapUp: (_) => ppSetPressed(false),
             onTap: _enabled ? _activate : null,
             onLongPress: widget.onLongPress,
             onSecondaryTap: widget.onLongPress,
-            child: ConstrainedBox(
-              // зона касания ≥ 48 dp (гайд 2.3)
-              constraints: const BoxConstraints(
-                minWidth: Dims.minTouch,
-                minHeight: Dims.minTouch,
-              ),
-              child: Center(widthFactor: 1, heightFactor: 1, child: face),
-            ),
+            child: face,
           ),
         ),
       ),
     );
-    return MagneticMorph(
-      maxShift: 3, // сдвиг слабый, рост — сильный (по требованию)
-      scaleBoost: 0.10,
-      influence: 72, // полторы кнопки (48px) от её границ
-      enabled: !light && _enabled,
-      child: button,
+    // Активированный (активный или нажатый) элемент увеличивается до
+    // «нажимного» размера — единый масштаб нажатия/активации.
+    // Раскладка — не меньше 48 dp (гайд 2.3), но касания, наведение и
+    // подсказка ловятся только на видимой форме кнопки: нажатие рядом
+    // с кнопкой её не нажимает.
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        minWidth: Dims.minTouch,
+        minHeight: Dims.minTouch,
+      ),
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: AnimatedScale(
+          scale: (widget.pinnable && ppPressed) || widget.active
+              ? kGlassPressedScale
+              : 1.0,
+          duration: Motion.quick,
+          curve: Curves.easeOut,
+          child: MagneticMorph(
+            maxShift: 3, // сдвиг слабый, рост — сильный (по требованию)
+            scaleBoost: 0.10,
+            // Радиус притяжения от границ кнопки уменьшен (по требованию):
+            // элемент тянется только когда курсор/палец действительно рядом.
+            influence: 36,
+            enabled: !light && _enabled && widget.pinnable,
+            child: button,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -831,49 +914,39 @@ class GlassSegmented<T> extends StatelessWidget {
     required this.value,
     required this.items,
     required this.onChanged,
+    this.enabled = true,
   });
 
   final T value;
   final List<({T value, IconData icon, String label, bool showLabel})> items;
   final ValueChanged<T> onChanged;
 
+  /// Включён ли переключатель: выключенные сегменты не реагируют и не
+  /// анимируются (правило кнопок инструментов).
+  final bool enabled;
+
   @override
   Widget build(BuildContext context) {
-    final p = GlassScope.paletteOf(context);
-    // Внутри карточки бэкдроп не нужен (фон уже размыт карточкой) —
-    // свой blur только у overlay-сегмента поверх контента.
-    return GlassBackdrop(
-      borderRadius: BorderRadius.circular(28),
-      sigma: p.isOverlay ? Dims.blurOverlay : Dims.blurChip,
-      enabled: p.isOverlay,
-      child: Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-          // Акцент растянут на весь родительский блок: весь трек
-          // сегментов тонирован активным цветом, выбранный сегмент —
-          // сплошной заливкой со свечением.
-          color: Color.alphaBlend(
-            p.activeFill.withValues(alpha: 0.12),
-            p.glassFill,
-          ),
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: p.glassBorder),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final it in items)
-              Flexible(
-                child: _SegmentedSegment(
-                  icon: it.icon,
-                  label: it.label,
-                  showLabel: it.showLabel,
-                  selected: it.value == value,
-                  onSelect: () => onChanged(it.value),
-                ),
+    // Фон трека убран (по требованию пользователя): остаётся только
+    // раскладка сегментов — выбранный рисует собственную заливку и
+    // свечение, без общего стеклянного трека и бэкдропа.
+    return Padding(
+      padding: const EdgeInsets.all(4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final it in items)
+            Flexible(
+              child: _SegmentedSegment(
+                icon: it.icon,
+                label: it.label,
+                showLabel: it.showLabel,
+                selected: it.value == value,
+                enabled: enabled,
+                onSelect: () => onChanged(it.value),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -889,6 +962,7 @@ class _SegmentedSegment extends StatefulWidget {
     required this.label,
     required this.showLabel,
     required this.selected,
+    this.enabled = true,
     required this.onSelect,
   });
 
@@ -898,167 +972,133 @@ class _SegmentedSegment extends StatefulWidget {
   final bool selected;
   final VoidCallback onSelect;
 
+  /// Включён ли сегмент: выключенный не реагирует на проксимити-нажатие
+  /// и не анимируется — правило, взятое с кнопок инструментов.
+  final bool enabled;
+
   @override
   State<_SegmentedSegment> createState() => _SegmentedSegmentState();
 }
 
-class _SegmentedSegmentState extends State<_SegmentedSegment> {
-  bool _nearPressed = false;
-  bool _nearOutside = false;
-  bool _proxFired = false;
-  Rect? _pressRect;
+class _SegmentedSegmentState extends State<_SegmentedSegment>
+    with ProximityPress<_SegmentedSegment> {
+  @override
+  bool get ppEnabled => widget.enabled;
 
   @override
-  void initState() {
-    super.initState();
-    MagneticPointer.instance.revision.addListener(_onGlobalPointer);
-  }
+  double get ppInfluence => 24;
 
   @override
-  void dispose() {
-    MagneticPointer.instance.revision.removeListener(_onGlobalPointer);
-    super.dispose();
-  }
+  double get ppScaleBoost => 0.16;
 
-  void _onGlobalPointer() {
-    if (!mounted) return;
-    final mp = MagneticPointer.instance;
-    if (!mp.hasPoint) {
-      _nearPressed = false;
-      _nearOutside = false;
-      _proxFired = false;
-      _pressRect = null;
-      return;
-    }
-    final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return;
-    final rect = box.localToGlobal(Offset.zero) & box.size;
-    final dx = mp.point.dx < rect.left
-        ? rect.left - mp.point.dx
-        : (mp.point.dx > rect.right ? mp.point.dx - rect.right : 0.0);
-    final dy = mp.point.dy < rect.top
-        ? rect.top - mp.point.dy
-        : (mp.point.dy > rect.bottom ? mp.point.dy - rect.bottom : 0.0);
-    final dist = math.sqrt(dx * dx + dy * dy);
-    final near = dist <= 24;
-    final isNearest = dist <= mp.nearestDistance + 0.5;
-    if (mp.isDown && near && isNearest) {
-      if (!_nearPressed) {
-        _nearPressed = true;
-        _nearOutside = dist > 0.5;
-        _proxFired = false;
-        _pressRect = rect;
-      }
-      if (_nearOutside && !_proxFired) {
-        // Визуальная граница сегмента с учётом морфы: момент, когда
-        // она доходит до пальца, — момент активации вкладки.
-        final base = _pressRect ?? rect;
-        final gate = math.exp(-(dist * dist) / (2 * 17.6 * 17.6));
-        final amount = (mp.amount * gate).clamp(0.0, 1.15);
-        final center = base.center;
-        final v = mp.point - center;
-        final len = v.distance;
-        final reach = len < 0.5 ? 0.0 : math.min(1.0, len / 36);
-        final shiftMag = amount * 3 * 2.2 * reach;
-        final shift = len < 0.5 ? Offset.zero : v * (shiftMag / len);
-        final scale = math.min(
-          1 + 0.16 * 2.4 * amount,
-          1 + 18 / math.max(base.width, base.height),
-        );
-        final visual = Rect.fromCenter(
-          center: center + shift,
-          width: base.width * scale,
-          height: base.height * scale,
-        );
-        if (visual.inflate(2).contains(mp.point)) {
-          _proxFired = true;
-          widget.onSelect();
-        }
-      }
-    } else if (!mp.isDown && _nearPressed) {
-      final fire = _nearOutside && !_proxFired && near && isNearest;
-      _nearPressed = false;
-      _nearOutside = false;
-      _proxFired = false;
-      _pressRect = null;
-      if (fire) widget.onSelect();
-    }
-  }
+  @override
+  void ppActivate() => widget.onSelect();
 
   @override
   Widget build(BuildContext context) {
     final p = GlassScope.paletteOf(context);
     final selected = widget.selected;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: widget.label,
-      child: Tooltip(
-        message: widget.label,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(22),
-          onTap: widget.onSelect,
-          child: MagneticMorph(
-            maxShift: 3,
-            scaleBoost: 0.16,
-            influence: 44, // радиус притяжения вкладок меньше, чем у кнопок
-            child: AnimatedContainer(
-              duration: Motion.quick,
-              curve: Curves.easeOut,
-              constraints: const BoxConstraints(minHeight: 40, minWidth: 40),
-              padding: EdgeInsets.symmetric(
-                horizontal: widget.showLabel ? 14 : 10,
-                vertical: 8,
-              ),
-              decoration: BoxDecoration(
-                // Выбранный сегмент — сплошной синий, как тогглы
-                // на референсе; белый глиф и подпись.
-                color: selected ? p.activeFill : Colors.transparent,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: selected ? p.activeFill : Colors.transparent,
-                ),
-                // Свечение выбранного сегмента акцентным цветом.
-                boxShadow: selected
-                    ? [
-                        BoxShadow(
-                          color: p.activeFill.withValues(alpha: 0.5),
-                          blurRadius: 16,
-                          spreadRadius: 1,
-                          offset: const Offset(0, 4),
-                        ),
-                      ]
-                    : null,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    widget.icon,
-                    size: 18,
-                    color: selected ? Colors.white : p.text,
-                  ),
-                  if (widget.showLabel) ...[
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        widget.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: selected ? Colors.white : p.text,
-                        ),
-                      ),
+    // Выключенный сегмент: приглушённый глиф и подпись, без свечения и
+    // морфы — то же правило disabled, что у кнопок инструментов.
+    final enabled = widget.enabled;
+    // Единый источник анимации выбора/нажатия: цвет глифа и подписи,
+    // размер и подложка интерполируются одной кривой, поэтому ничего не
+    // переключается мгновенно (вкладки не мигают при деактивации
+    // предыдущего элемента).
+    return TweenAnimationBuilder<double>(
+      duration: Motion.quick,
+      curve: Curves.easeOut,
+      // begin == end на монтировании: выбранный сегмент сразу в своём
+      // виде (без вступительной анимации); при смене цели твин
+      // интерполирует от текущего значения — без мгновенных скачков.
+      tween: Tween<double>(
+        begin: ppPressed ? 1 : (widget.selected ? 1 : 0),
+        end: (selected || ppPressed) ? 1 : 0,
+      ),
+      builder: (context, v, _) {
+        final fg = !enabled
+            ? p.textMuted.withValues(alpha: 0.5)
+            : Color.lerp(p.text, Colors.white, v)!;
+        final fill = Color.lerp(Colors.transparent, p.activeFill, v)!;
+        return Semantics(
+          button: true,
+          selected: selected,
+          enabled: enabled,
+          label: widget.label,
+          child: Tooltip(
+            message: widget.label,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(22),
+              onTap: enabled ? widget.onSelect : null,
+              // Выбранный (активированный) или нажатый сегмент увеличивается
+              // до «нажимного» размера — тот же масштаб, что у кнопок;
+              // рост идёт из общего твина v (без второго источника).
+              child: Transform.scale(
+                scale: 1 + (kGlassPressedScale - 1) * v,
+                child: MagneticMorph(
+                  enabled: enabled,
+                  maxShift: 3,
+                  scaleBoost: 0.16,
+                  // радиус притяжения вкладок меньше, чем у кнопок
+                  influence: 24,
+                  child: AnimatedContainer(
+                    duration: Motion.quick,
+                    curve: Curves.easeOut,
+                    constraints: const BoxConstraints(
+                      minHeight: 40,
+                      minWidth: 40,
                     ),
-                  ],
-                ],
+                    padding: EdgeInsets.symmetric(
+                      horizontal: widget.showLabel ? 14 : 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      // Выбранный включённый сегмент — сплошной синий, как
+                      // тогглы на референсе; целевые значения задаёт твин v
+                      // (без мгновенных переключений), AnimatedContainer
+                      // сглаживает переход.
+                      color: fill,
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: fill),
+                      boxShadow: v > 0.01
+                          ? [
+                              BoxShadow(
+                                color: p.activeFill.withValues(alpha: 0.5 * v),
+                                blurRadius: 16,
+                                spreadRadius: 1,
+                                offset: const Offset(0, 4),
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(widget.icon, size: 18, color: fg),
+                        if (widget.showLabel) ...[
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              widget.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: fg,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -1103,7 +1143,9 @@ class _StaggerInState extends State<StaggerIn>
     final reduced =
         MediaQuery.disableAnimationsOf(context) || GlassScope.lightOf(context);
     if (reduced) {
-      return FadeTransition(opacity: _a, child: widget.child);
+      // Отключённые анимации / лёгкий режим: Appearance мгновенно (fade ≤150 ms
+      // по DESIGN §4 — не 280 мс панели).
+      return Opacity(opacity: 1.0, child: widget.child);
     }
     return AnimatedBuilder(
       animation: _a,

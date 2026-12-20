@@ -23,6 +23,7 @@ class GlassSlider extends StatefulWidget {
     this.divisions,
     this.activeColor,
     this.focusNode,
+    this.magnetic = true,
   });
 
   final double value;
@@ -35,6 +36,10 @@ class GlassSlider extends StatefulWidget {
   /// (например, альфа-ползунок красится в текущий hue).
   final Color? activeColor;
   final FocusNode? focusNode;
+
+  /// Магнитное притяжение ползунка к указателю. При false ползунок не
+  /// тянется за курсором и не меняет размер при наведении.
+  final bool magnetic;
 
   @override
   State<GlassSlider> createState() => _GlassSliderState();
@@ -163,7 +168,6 @@ class _GlassSliderState extends State<GlassSlider> {
   @override
   Widget build(BuildContext context) {
     final p = GlassScope.paletteOf(context);
-    final mp = MagneticPointer.instance;
     return SizedBox(
       height: 36,
       child: Semantics(
@@ -219,35 +223,40 @@ class _GlassSliderState extends State<GlassSlider> {
                 if (_dragging) setState(() => _dragging = false);
               },
               child: AnimatedBuilder(
-                animation: mp.revision,
+                animation: widget.magnetic
+                    ? MagneticPointer.instance.revision
+                    : const AlwaysStoppedAnimation(0),
                 builder: (context, _) {
                   // Магнитное притяжение ползунка к указателю: глобальная
                   // точка → локальная, гейт расстоянием до ползунка.
                   var magOffset = 0.0;
                   var magScale = 1.0;
                   var magAmount = 0.0;
-                  final box = context.findRenderObject() as RenderBox?;
-                  if (box != null && box.hasSize && mp.hasPoint) {
-                    _size = box.size;
-                    final local = box.globalToLocal(mp.point);
-                    const inset = 17.0;
-                    final thumbX =
-                        inset + _displayFraction * (box.size.width - 2 * inset);
-                    final dx = local.dx - thumbX;
-                    final dy = local.dy - box.size.height / 2;
-                    final dist2 = dx * dx + dy * dy;
-                    // Притяжение ползунка — строго локальное: нормальное
-                    // распределение (σ = R/2.5) с жёсткой обрезкой на
-                    // радиусе R=64px от центра ползунка. Дальние слайдеры
-                    // не реагируют вообще.
-                    const magRadius = 64.0;
-                    const magSigma = magRadius / 2.5;
-                    final gate = dist2 > magRadius * magRadius
-                        ? 0.0
-                        : math.exp(-dist2 / (2 * magSigma * magSigma));
-                    magAmount = (mp.amount * gate).clamp(0.0, 1.0);
-                    magOffset = (dx * 0.30 * magAmount).clamp(-7.0, 7.0);
-                    magScale = 1 + 0.20 * magAmount;
+                  if (widget.magnetic) {
+                    final mp = MagneticPointer.instance;
+                    final box = context.findRenderObject() as RenderBox?;
+                    if (box != null && box.hasSize && mp.hasPoint) {
+                      _size = box.size;
+                      final local = box.globalToLocal(mp.point);
+                      const inset = 17.0;
+                      final thumbX =
+                          inset + _displayFraction * (box.size.width - 2 * inset);
+                      final dx = local.dx - thumbX;
+                      final dy = local.dy - box.size.height / 2;
+                      final dist2 = dx * dx + dy * dy;
+                      // Притяжение ползунка — строго локальное: нормальное
+                      // распределение (σ = R/2.5) с жёсткой обрезкой на
+                      // радиусе R=64px от центра ползунка. Дальние слайдеры
+                      // не реагируют вообще.
+                      const magRadius = 64.0;
+                      const magSigma = magRadius / 2.5;
+                      final gate = dist2 > magRadius * magRadius
+                          ? 0.0
+                          : math.exp(-dist2 / (2 * magSigma * magSigma));
+                      magAmount = (mp.amount * gate).clamp(0.0, 1.0);
+                      magOffset = (dx * 0.30 * magAmount).clamp(-7.0, 7.0);
+                      magScale = 1 + 0.20 * magAmount;
+                    }
                   }
                   return CustomPaint(
                     size: Size.infinite,

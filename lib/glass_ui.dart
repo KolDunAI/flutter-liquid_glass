@@ -24,12 +24,16 @@ library;
 
 export 'src/app_theme.dart';
 export 'src/editable_name.dart';
+export 'src/edge_interaction.dart';
 export 'src/edge_merge.dart';
+export 'src/edge_stable.dart';
 export 'src/glass.dart';
 export 'src/glass_dialog.dart';
 export 'src/glass_slider.dart';
 export 'src/liquid_glass.dart';
+export 'src/magnetic_dock.dart';
 export 'src/magnetic_morph.dart';
 export 'src/palette.dart';
 export 'src/scrub.dart';
 export 'src/shape_icons.dart';
+export 'src/stretch_dock.dart';
