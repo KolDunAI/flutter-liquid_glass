@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'glass_rim.dart';
 import 'palette.dart';
 import 'liquid_glass.dart';
 import 'magnetic_morph.dart';
@@ -669,6 +670,7 @@ class _GlassButtonState extends State<GlassButton>
         spreadRadius: 6,
       ),
     ];
+    final rimWidth = tint != null && on ? 1.3 : 1.0;
     // размер — без анимации (твин между «по содержимому» и фиксированной
     // шириной даёт бесконечность); анимируются только цвета и свежение
     Widget face = AnimatedContainer(
@@ -681,7 +683,8 @@ class _GlassButtonState extends State<GlassButton>
       decoration: BoxDecoration(
         color: fill,
         borderRadius: br,
-        border: Border.all(color: border, width: tint != null && on ? 1.3 : 1),
+        // Саму кромку рисует GlassRim ниже; здесь только её место в раскладке.
+        border: Border.all(color: Colors.transparent, width: rimWidth),
       ),
       foregroundDecoration: (light || flatIcon)
           ? null
@@ -702,6 +705,24 @@ class _GlassButtonState extends State<GlassButton>
       child: hasLabel && !widget.expand
           ? Center(widthFactor: 1, child: content)
           : content,
+    );
+    // Кромка с переливом; цвет анимируется, как заливка.
+    face = TweenAnimationBuilder<Color?>(
+      duration: d,
+      curve: Curves.easeOut,
+      tween: ColorTween(end: border),
+      child: face,
+      builder: (context, color, child) => GlassRim(
+        radius: radius,
+        width: rimWidth,
+        color: color ?? border,
+        unlit: border == p.glassBorder && !p.isDark
+            ? p.text.withValues(alpha: 0.16)
+            : null,
+        glint: _enabled ? (p.isDark ? 0.75 : 1) : 0.4,
+        shimmer: !light,
+        child: child!,
+      ),
     );
 
     // Мутное стекло под кнопкой — только когда кнопка плавает поверх

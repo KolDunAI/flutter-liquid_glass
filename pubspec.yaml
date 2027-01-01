@@ -19,6 +19,7 @@ dependencies:
   # material_ui fork instead of package:flutter/material.dart;
   # widgets here import it so themes/types match the host exactly.
   material_ui: ^1.14.0
+  sensors_plus: ^7.1.1
 
 dev_dependencies:
   flutter_test:
@@ -27,4 +28,5 @@ dev_dependencies:
 
 flutter:
   shaders:
+    - shaders/glass_rim.frag
     - shaders/liquid_glass.frag

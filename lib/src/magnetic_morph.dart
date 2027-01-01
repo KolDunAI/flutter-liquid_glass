@@ -15,7 +15,7 @@ import 'package:material_ui/material_ui.dart';
 /// Пружины: точка указателя догоняет реальную с лёгким отставанием
 /// (магнитное притяжение), amount возвращается к 0 без перелёта в минус
 /// (перелёт давал двойное мигание при снятии выделения).
-/// Hover (мышь/стилус) — amount 0.45, нажатие — 1.0, отпустили — к 0.
+/// Hover (мышь/стилус) — amount 0.4, нажатие — 0.9, отпустили — к 0.
 class MagneticPointer {
   MagneticPointer._();
 
@@ -86,10 +86,11 @@ class MagneticPointer {
 
   /// 0 — нет указателя, 1 — hover, 2 — нажатие.
   int _phase = 0;
+  // 0.9 и 0.4 — сила, под которую подобраны рост и сдвиг кнопок.
   double get _targetAmount => _phase == 2
-      ? 1.0
+      ? 0.9
       : _phase == 1
-      ? 0.45
+      ? 0.4
       : 0.0;
 
   Ticker? _ticker;
@@ -185,7 +186,7 @@ class MagneticPointer {
       // обратный ход amount в минус давал второе мигание при снятии).
       final aa = (_targetAmount - amount) * 210.0 - _amountVel * 24.6;
       _amountVel += aa * h;
-      amount += aa * h;
+      amount += _amountVel * h;
     }
 
     _recomputeNearest();
