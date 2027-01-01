@@ -87,7 +87,8 @@ class GlassLight {
 /// `shaders/glass_rim.frag`, работает и на Skia, и на Impeller).
 ///
 /// Свет задаёт [GlassLight]; рядом с пальцем или курсором
-/// ([MagneticPointer]) блик поворачивается к нему. Пока шейдер не загружен,
+/// ([MagneticPointer]) блик поворачивается к нему, а у большой поверхности
+/// ([panel]) загорается ближайший участок края. Пока шейдер не загружен,
 /// а также при [shimmer] = false рисуется обычная одноцветная рамка [color].
 class GlassRim extends StatefulWidget {
   const GlassRim({
@@ -99,6 +100,7 @@ class GlassRim extends StatefulWidget {
     this.width = 1,
     this.glint = 0.8,
     this.shimmer = true,
+    this.panel = false,
   });
 
   final Widget child;
@@ -115,6 +117,10 @@ class GlassRim extends StatefulWidget {
   /// Непрозрачность блика в самой яркой точке.
   final double glint;
   final bool shimmer;
+
+  /// Карточка, меню, диалог: блик тянется вдоль длинных сторон, а палец
+  /// освещает край рядом с собой, не поворачивая свет всей панели.
+  final bool panel;
 
   @override
   State<GlassRim> createState() => _GlassRimState();
@@ -145,6 +151,10 @@ class _GlassRimState extends State<GlassRim> {
   late final ValueNotifier<double> _angle = ValueNotifier<double>(
     GlassLight.instance.angle.value,
   );
+
+  /// Пятно света от пальца: точка в координатах кромки и сила 0..1.
+  final ValueNotifier<(Offset, double)> _spot = ValueNotifier((Offset.zero, 0));
+  static const double _spotSize = 70;
   bool _still = false;
 
   @override
@@ -166,7 +176,10 @@ class _GlassRimState extends State<GlassRim> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (_still) _angle.value = GlassLight.restAngle;
+    if (_still) {
+      _angle.value = GlassLight.restAngle;
+      _spot.value = (Offset.zero, 0);
+    }
   }
 
   @override
@@ -174,15 +187,33 @@ class _GlassRimState extends State<GlassRim> {
     GlassLight.instance.angle.removeListener(_aim);
     MagneticPointer.instance.revision.removeListener(_aim);
     _angle.dispose();
+    _spot.dispose();
     _shader?.dispose();
     super.dispose();
   }
 
   void _aim() {
     if (_still || !widget.shimmer || !mounted) return;
-    final next = _target();
+    if (widget.panel) _spot.value = _spotTarget();
+    final next = widget.panel ? GlassLight.instance.angle.value : _target();
     // Блик симметричен, поэтому угол важен только по модулю π.
     if (math.sin(next - _angle.value).abs() > 0.01) _angle.value = next;
+  }
+
+  (Offset, double) _spotTarget() {
+    const none = (Offset.zero, 0.0);
+    final mp = MagneticPointer.instance;
+    if (!mp.hasPoint || mp.amount < 0.003) return none;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return none;
+    final at = box.globalToLocal(mp.point);
+    final rect = Offset.zero & box.size;
+    // Далеко от края (внутри или снаружи) пятно не видно — не рисуем.
+    const far = _spotSize * 3;
+    if (!rect.inflate(far).contains(at) || rect.deflate(far).contains(at)) {
+      return none;
+    }
+    return (at, math.min(1.0, mp.amount * 2));
   }
 
   double _target() {
@@ -215,11 +246,13 @@ class _GlassRimState extends State<GlassRim> {
     foregroundPainter: _RimPainter(
       shader: widget.shimmer ? _shader : null,
       angle: _angle,
+      spot: _spot,
+      spotSize: _spotSize,
+      spread: widget.panel ? 0.6 : 0,
       radius: widget.radius,
       color: widget.color,
       unlit:
-          widget.unlit ??
-          widget.color.withValues(alpha: widget.color.a * 0.45),
+          widget.unlit ?? widget.color.withValues(alpha: widget.color.a * 0.45),
       width: widget.width,
       glint: widget.glint,
       pixel: 1 / (MediaQuery.maybeDevicePixelRatioOf(context) ?? 1),
@@ -232,16 +265,22 @@ class _RimPainter extends CustomPainter {
   _RimPainter({
     required this.shader,
     required this.angle,
+    required this.spot,
+    required this.spotSize,
+    required this.spread,
     required this.radius,
     required this.color,
     required this.unlit,
     required this.width,
     required this.glint,
     required this.pixel,
-  }) : super(repaint: angle);
+  }) : super(repaint: Listenable.merge([angle, spot]));
 
   final ui.FragmentShader? shader;
   final ValueNotifier<double> angle;
+  final ValueNotifier<(Offset, double)> spot;
+  final double spotSize;
+  final double spread;
   final double radius;
   final Color color;
   final Color unlit;
@@ -285,14 +324,35 @@ class _RimPainter extends CustomPainter {
       ..setFloat(12, bright.r)
       ..setFloat(13, bright.g)
       ..setFloat(14, bright.b)
-      ..setFloat(15, glint);
-    canvas.drawRect(rect, Paint()..shader = s);
+      ..setFloat(15, glint)
+      ..setFloat(16, spread)
+      ..setFloat(17, spot.value.$1.dx)
+      ..setFloat(18, spot.value.$1.dy)
+      ..setFloat(19, spot.value.$2)
+      ..setFloat(20, spotSize);
+    // Шейдер считаем только у края: середина большой панели пуста.
+    final inset = width + 2 * pixel;
+    final r = math.min(radius, size.shortestSide / 2);
+    if (size.shortestSide <= 2 * inset) {
+      canvas.drawRect(rect, Paint()..shader = s);
+    } else {
+      canvas.drawDRRect(
+        RRect.fromRectAndRadius(rect, Radius.zero),
+        RRect.fromRectAndRadius(
+          rect.deflate(inset),
+          Radius.circular(math.max(0, r - inset)),
+        ),
+        Paint()..shader = s,
+      );
+    }
   }
 
   @override
   bool shouldRepaint(_RimPainter old) =>
       old.shader != shader ||
       old.angle != angle ||
+      old.spot != spot ||
+      old.spread != spread ||
       old.radius != radius ||
       old.color != color ||
       old.unlit != unlit ||

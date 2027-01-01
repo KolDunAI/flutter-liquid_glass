@@ -168,31 +168,38 @@ class GlassCard extends StatelessWidget {
     // содержимое поверх НЕ клипится. Иначе увеличенная притяжением
     // кнопка у края карточки обрезалась бы по границе контейнера;
     // теперь она может ненадолго выйти за край и парить над ним.
-    final fillLayer = Container(
-      decoration: BoxDecoration(
-        borderRadius: br,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color.alphaBlend(p.glassHighlight, fill), fill, fill],
+    final rimWidth = tint != null ? 1.4 : 1.0;
+    final fillLayer = GlassRim(
+      panel: true,
+      radius: radius,
+      width: rimWidth,
+      color: tint?.withValues(alpha: 0.55) ?? p.glassBorder,
+      // На светлом стекле белый блик виден рядом со слабой тенью.
+      unlit: tint == null && !p.isDark ? p.text.withValues(alpha: 0.16) : null,
+      glint: p.isDark ? 0.75 : 1,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: br,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color.alphaBlend(p.glassHighlight, fill), fill, fill],
+          ),
+          border: Border.all(color: Colors.transparent, width: rimWidth),
         ),
-        border: Border.all(
-          color: tint?.withValues(alpha: 0.55) ?? p.glassBorder,
-          width: tint != null ? 1.4 : 1,
-        ),
-      ),
-      foregroundDecoration: BoxDecoration(
-        borderRadius: br,
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          stops: const [0, 0.06, 0.9, 1],
-          colors: [
-            Colors.white.withValues(alpha: p.isDark ? 0.07 : 0.45),
-            Colors.transparent,
-            Colors.transparent,
-            Colors.black.withValues(alpha: p.isDark ? 0.14 : 0.05),
-          ],
+        foregroundDecoration: BoxDecoration(
+          borderRadius: br,
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: const [0, 0.06, 0.9, 1],
+            colors: [
+              Colors.white.withValues(alpha: p.isDark ? 0.07 : 0.45),
+              Colors.transparent,
+              Colors.transparent,
+              Colors.black.withValues(alpha: p.isDark ? 0.14 : 0.05),
+            ],
+          ),
         ),
       ),
     );
@@ -656,9 +663,7 @@ class _GlassButtonState extends State<GlassButton>
           )
         : _icon(iconSize, fg);
     final squeezes =
-        hasLabel &&
-        !widget.expand &&
-        widget.labelOverflow == TextOverflow.fade;
+        hasLabel && !widget.expand && widget.labelOverflow == TextOverflow.fade;
     if (squeezes) {
       // Кнопка может стать уже своих полей: вплоть до кружка со значком.
       final full = content;

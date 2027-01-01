@@ -50,7 +50,7 @@ MaterialApp(theme: buildTheme(myPalette), ...)
 |---|---|
 | `src/palette.dart` | `GlassPalette` (роли light/dark + overlay), `Dims`, `Motion`, `WidthClass`, `SemanticColors`, моноширинные шрифты |
 | `src/app_theme.dart` | `buildTheme(palette)`, зерно матового стекла |
-| `src/glass_rim.dart` | `GlassRim` (кромка с переливом, шейдер `glass_rim.frag`), `GlassLight` (общий свет; `GlassLight.instance.enableTilt()` в `main` — блики от наклона телефона) |
+| `src/glass_rim.dart` | `GlassRim` (кромка кнопок и карточек с переливом, шейдер `glass_rim.frag`; `panel: true` для больших поверхностей), `GlassLight` (общий свет; `GlassLight.instance.enableTilt()` в `main` — блики от наклона телефона) |
 | `src/glass.dart` | `GlassScope`, `GlassCard`, `GlassButton`, `GlassSegmented`, `GlassBackground` (aurora), `GlassBackdrop`, `StaggerIn`, `PanelLabel` |
 | `src/glass_dialog.dart` | `GlassDialog`, `showGlassMenu` |
 | `src/liquid_glass.dart` + `shaders/liquid_glass.frag` | `LiquidGlassBackdrop`: рефракция кромки + хроматическая кайма + спекулярный ободок шейдером, движковый блюр поверх; только Impeller, на Skia — обычный blur |

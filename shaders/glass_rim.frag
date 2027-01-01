@@ -12,6 +12,9 @@
 //   5,6: u_light   unit vector towards the light, y down
 //   7: u_dispersion  angle between the red and the blue glint, radians
 //   8..11: u_base  12..15: u_glint   rgba, unpremultiplied
+//   16: u_spread  how much the light varies along a straight side, 0 = not
+//   17..19: u_spot  light held at the edge: x, y, strength 0..1
+//   20: u_spot_size  its radius (sigma)
 
 uniform vec2 u_size;
 uniform float u_radius;
@@ -21,6 +24,9 @@ uniform vec2 u_light;
 uniform float u_dispersion;
 uniform vec4 u_base;
 uniform vec4 u_glint;
+uniform float u_spread;
+uniform vec3 u_spot;
+uniform float u_spot_size;
 
 out vec4 frag_color;
 
@@ -56,9 +62,16 @@ void main() {
       : (q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
   n *= vec2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
 
+  // A long straight side has one normal; leaning it outwards towards the
+  // corners makes the glint run along the side instead of lighting it evenly.
+  n = normalize(n + u_spread * p / half_size);
+
   // Each channel sees the light slightly turned, like in a prism.
   vec3 glint = vec3(lobe(n, -0.5 * u_dispersion), lobe(n, 0.0),
-                    lobe(n, 0.5 * u_dispersion)) * u_glint.a;
+                    lobe(n, 0.5 * u_dispersion));
+  vec2 v = (p + half_size - u_spot.xy) / u_spot_size;
+  float spot = u_spot.z * exp(-0.5 * dot(v, v));
+  glint = mix(glint, vec3(1.0), spot) * u_glint.a;
   float a = max(glint.r, max(glint.g, glint.b));
 
   vec3 rgb = u_glint.rgb * glint + u_base.rgb * u_base.a * (1.0 - a);

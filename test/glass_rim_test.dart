@@ -128,4 +128,59 @@ void main() {
     }
     expect(light.angle.value, greaterThan(flat + 0.5));
   });
+
+  testWidgets('a finger lights only the near edge of a panel', (tester) async {
+    Widget panel() => Directionality(
+      textDirection: TextDirection.ltr,
+      child: MediaQuery(
+        data: const MediaQueryData(devicePixelRatio: 1),
+        child: MagneticPointerHost(
+          child: Center(
+            child: RepaintBoundary(
+              key: key,
+              child: const GlassRim(
+                panel: true,
+                radius: 20,
+                width: 2,
+                color: Color(0x40FFFFFF),
+                child: SizedBox(width: 600, height: 400),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(panel());
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await tester.pump();
+    Future<int> alphaAt(int x, int y) async {
+      final data = (await tester.runAsync<ByteData?>(() async {
+        final box =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await box.toImage();
+        return image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      }))!;
+      return data.getUint8((y * 600 + x) * 4 + 3);
+    }
+
+    // the glint runs along the top side, the middle stays empty
+    expect(await alphaAt(60, 0), greaterThan(await alphaAt(540, 0) + 60));
+    expect(await alphaAt(300, 200), 0);
+
+    final before = await alphaAt(540, 0);
+    final far = await alphaAt(60, 399);
+    final finger = await tester.startGesture(
+      tester.getTopLeft(find.byType(GlassRim)) + const Offset(540, 20),
+    );
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(await alphaAt(540, 0), greaterThan(before + 60));
+    expect(await alphaAt(60, 399), closeTo(far, 2));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(await alphaAt(540, 0), closeTo(before, 2));
+  });
 }
