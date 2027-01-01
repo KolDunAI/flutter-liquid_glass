@@ -54,6 +54,7 @@ MaterialApp(theme: buildTheme(myPalette), ...)
 | `src/glass.dart` | `GlassScope`, `GlassCard`, `GlassButton`, `GlassSegmented`, `GlassBackground` (aurora), `GlassBackdrop`, `StaggerIn`, `PanelLabel` |
 | `src/glass_dialog.dart` | `GlassDialog`, `showGlassMenu` |
 | `src/liquid_glass.dart` + `shaders/liquid_glass.frag` | `LiquidGlassBackdrop`: рефракция кромки + хроматическая кайма + спекулярный ободок шейдером, движковый блюр поверх; только Impeller, на Skia — обычный blur |
+| `src/adaptive_ink.dart` | `AdaptiveBackdrop` (обернуть фон/холст под стеклом), `AdaptiveInk`: как в iOS, `GlassButton` над светлым фоном целиком светлая с тёмным текстом, над тёмным — наоборот (у `GlassSegmented` меняется текст), переход плавный; карточки и меню остаются в цвете темы; без `AdaptiveBackdrop` — цвета палитры |
 | `src/magnetic_morph.dart` | `MagneticPointer` (один тикер на приложение) + `MagneticPointerHost` + `MagneticMorph`: кнопка притягивается к курсору/пальцу/стилусу сдвигом и лёгким масштабом (форма не деформируется) |
 | `src/glass_slider.dart` | `GlassSlider`: стеклянный трек и шарик-ползунок, прилипает к указателю |
 | `src/magnetic_dock.dart` | `DockItem`, `HitOnly`, `MagneticDock` (вертикальный стеклянный док: кнопки растягиваются к указателю, подписи появляются при ширине, groups, footer, прохождение касаний через пустую область к холсту), `RadialVariants` (подтипы инструмента дугой на ховер 450 мс / долгий тап, закрытие тапом снаружи) |
