@@ -44,6 +44,12 @@ final myPalette = GlassPalette.dark.copyWith(
 MaterialApp(theme: buildTheme(myPalette), ...)
 ```
 
+## Свои значки
+
+Приложение со своим набором иконок передаёт рисунок вместо `IconData`:
+`iconBuilder: (size, color) => ...` у `GlassButton`, `GlassSegmented` и
+`GlassMenuItem` (там же `checkIcon`). Размер и цвет выбирает стекло.
+
 ## Что внутри
 
 | Файл | Что |
