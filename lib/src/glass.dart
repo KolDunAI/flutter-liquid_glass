@@ -517,13 +517,31 @@ class _GlassButtonState extends State<GlassButton>
   static const dangerBorder = Color(0xFFE5534B);
 
   @override
-  Widget build(BuildContext context) => AdaptiveInk(
-    // голая иконка лежит прямо на карточке, у остальных своя заливка
-    fill: widget.flat && widget.label == null
-        ? null
-        : GlassScope.paletteOf(context).glassFill,
-    builder: _buildButton,
-  );
+  Widget build(BuildContext context) {
+    final p = GlassScope.paletteOf(context);
+    // сплошная цветная кнопка от фона не зависит и не переключается
+    if (widget.active ||
+        widget.primary ||
+        (_enabled && (widget.danger || widget.glow))) {
+      return AdaptiveInk(builder: (context, _) => _buildButton(context, p));
+    }
+    // голая иконка лежит прямо на карточке, у остальных своя заливка; в
+    // лёгком режиме она почти непрозрачная
+    final bareIcon = widget.flat && widget.label == null;
+    return AdaptiveInk(
+      fill: bareIcon
+          ? null
+          : GlassScope.lightOf(context)
+          ? Color.alphaBlend(p.glassFill, _lightBacking(p))
+          : p.glassFill,
+      builder: _buildButton,
+    );
+  }
+
+  /// Подложка кнопки в лёгком режиме (без размытия).
+  static Color _lightBacking(GlassPalette p) => p.isOverlay
+      ? const Color(0xD9123563)
+      : p.backgroundBottom.withValues(alpha: 0.85);
 
   Widget _buildButton(BuildContext context, GlassPalette p) {
     final light = GlassScope.lightOf(context);
@@ -553,12 +571,7 @@ class _GlassButtonState extends State<GlassButton>
     if (light && !(on && tint == null)) {
       // Сплошной activeBlue в лёгком режиме не размываем подложкой:
       // иначе белый глиф окажется на бледном фоне.
-      fill = Color.alphaBlend(
-        fill,
-        p.isOverlay
-            ? const Color(0xD9123563)
-            : p.backgroundBottom.withValues(alpha: 0.85),
-      );
+      fill = Color.alphaBlend(fill, _lightBacking(p));
     }
     final hot = (_hover || _focus) && _enabled;
     if (widget.danger && _enabled) {

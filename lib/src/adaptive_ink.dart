@@ -228,13 +228,17 @@ class GlassSurface extends InheritedWidget {
   bool updateShouldNotify(GlassSurface old) => old.fill != fill;
 }
 
-/// Даёт [builder] палитру, в которой `text` и `textMuted` читаются на том,
-/// что сейчас под этим виджетом. Цвет меняется плавно; запас у порога
+/// Даёт [builder] палитру, которая читается на том, что сейчас под этим
+/// виджетом: над светлым фоном — светлую (светлое стекло, тёмный текст),
+/// над тёмным — тёмную. Переключается всё вместе, как мелкие элементы
+/// Liquid Glass в iOS; крупным (карточкам, меню, диалогам) это не нужно:
+/// на большой площади переключение отвлекает. Цвет меняется плавно; запас у порога
 /// (гистерезис) не даёт надписи мигать, пока холст двигается.
 class AdaptiveInk extends StatefulWidget {
   const AdaptiveInk({super.key, this.fill, required this.builder});
 
-  /// Собственная полупрозрачная заливка элемента поверх карточки.
+  /// Собственная полупрозрачная заливка элемента поверх карточки — в цветах
+  /// темы, не переключённая: иначе решение зависело бы само от себя.
   final Color? fill;
   final Widget Function(BuildContext context, GlassPalette palette) builder;
 
@@ -374,13 +378,18 @@ class _AdaptiveInkState extends State<AdaptiveInk>
         final p = GlassScope.paletteOf(context);
         final t = _flip.value;
         if (t == 0) return widget.builder(context, p);
-        final other = p.isDark ? GlassPalette.light : GlassPalette.dark;
+        final base = p.isDark ? GlassPalette.light : GlassPalette.dark;
+        final other = p.isOverlay ? base.overlay() : base;
+        // акцент и свечение — цвета приложения, они не переключаются
         return widget.builder(
           context,
-          p.copyWith(
-            text: Color.lerp(p.text, other.text, t),
-            textMuted: Color.lerp(p.textMuted, other.textMuted, t),
-          ),
+          p
+              .lerp(other, t)
+              .copyWith(
+                accent: p.accent,
+                activeFill: p.activeFill,
+                glow: p.glow,
+              ),
         );
       },
     ),
