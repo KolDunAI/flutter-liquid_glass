@@ -276,7 +276,12 @@ class GlassButton extends StatefulWidget {
     this.bare = false,
     this.flat = false,
     this.pinnable = false,
+    this.labelOverflow = TextOverflow.ellipsis,
   });
+
+  /// Что делать с подписью, которой не хватает места. `fade` не меняет
+  /// ширину рывками по буквам — для кнопок, которые плавно сужаются.
+  final TextOverflow labelOverflow;
 
   /// Кнопка-переключатель, которая может «закрепиться» (инструмент,
   /// режим): только такие увеличиваются при нажатии и тянутся к
@@ -631,7 +636,8 @@ class _GlassButtonState extends State<GlassButton>
                 child: Text(
                   widget.label!,
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: widget.labelOverflow != TextOverflow.fade,
+                  overflow: widget.labelOverflow,
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
@@ -649,6 +655,33 @@ class _GlassButtonState extends State<GlassButton>
             ],
           )
         : _icon(iconSize, fg);
+    final squeezes =
+        hasLabel &&
+        !widget.expand &&
+        widget.labelOverflow == TextOverflow.fade;
+    if (squeezes) {
+      // Кнопка может стать уже своих полей: вплоть до кружка со значком.
+      final full = content;
+      content = LayoutBuilder(
+        builder: (context, box) => box.maxWidth >= 60
+            ? Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: full,
+              )
+            : SizedBox(
+                width: box.maxWidth,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: ((box.maxWidth - 18) / 2).clamp(0.0, 16.0),
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _icon(18, fg),
+                  ),
+                ),
+              ),
+      );
+    }
 
     final Duration d = Motion.of(context, Motion.micro, light: light);
     // Тень — отдельным слоем снаружи: GlassBackdrop обрежет всё внутри
@@ -701,7 +734,7 @@ class _GlassButtonState extends State<GlassButton>
     Widget face = AnimatedContainer(
       duration: d,
       curve: Curves.easeOut,
-      padding: hasLabel
+      padding: hasLabel && !squeezes
           ? const EdgeInsets.symmetric(horizontal: 16)
           : EdgeInsets.zero,
       alignment: hasLabel && !widget.expand ? null : Alignment.center,
