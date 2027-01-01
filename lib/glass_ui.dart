@@ -22,13 +22,16 @@
 /// ```
 library;
 
+export 'src/adaptive_ink.dart';
 export 'src/app_theme.dart';
 export 'src/editable_name.dart';
 export 'src/edge_interaction.dart';
+export 'src/edge_melt.dart';
 export 'src/edge_merge.dart';
 export 'src/edge_stable.dart';
 export 'src/glass.dart';
 export 'src/glass_dialog.dart';
+export 'src/glass_rim.dart';
 export 'src/glass_slider.dart';
 export 'src/liquid_glass.dart';
 export 'src/magnetic_dock.dart';

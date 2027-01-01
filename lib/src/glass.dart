@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'adaptive_ink.dart';
+import 'glass_rim.dart';
 import 'palette.dart';
 import 'liquid_glass.dart';
 import 'magnetic_morph.dart';
@@ -142,21 +144,22 @@ class GlassCard extends StatelessWidget {
         : p.glassFill;
 
     if (light) {
+      final backed = Color.alphaBlend(
+        fill,
+        p.backgroundBottom.withValues(alpha: 0.85),
+      );
       // Лёгкий режим: сплошная тонированная подложка ≈ 85 %, без размытия,
       // зерна и теней.
       return Container(
         decoration: BoxDecoration(
-          color: Color.alphaBlend(
-            fill,
-            p.backgroundBottom.withValues(alpha: 0.85),
-          ),
+          color: backed,
           borderRadius: br,
           border: Border.all(
             color: tint?.withValues(alpha: 0.55) ?? p.glassBorder,
           ),
         ),
         padding: padding,
-        child: child,
+        child: GlassSurface(fill: backed, child: child),
       );
     }
 
@@ -218,7 +221,9 @@ class GlassCard extends StatelessWidget {
         ),
         Padding(
           padding: padding,
-          child: RepaintBoundary(child: child),
+          child: RepaintBoundary(
+            child: GlassSurface(fill: fill, child: child),
+          ),
         ),
       ],
     );
@@ -271,7 +276,12 @@ class GlassButton extends StatefulWidget {
     this.bare = false,
     this.flat = false,
     this.pinnable = false,
+    this.labelOverflow = TextOverflow.ellipsis,
   });
+
+  /// Что делать с подписью, которой не хватает места. `fade` не меняет
+  /// ширину рывками по буквам — для кнопок, которые плавно сужаются.
+  final TextOverflow labelOverflow;
 
   /// Кнопка-переключатель, которая может «закрепиться» (инструмент,
   /// режим): только такие увеличиваются при нажатии и тянутся к
@@ -515,6 +525,31 @@ class _GlassButtonState extends State<GlassButton>
   @override
   Widget build(BuildContext context) {
     final p = GlassScope.paletteOf(context);
+    // сплошная цветная кнопка от фона не зависит и не переключается
+    if (widget.active ||
+        widget.primary ||
+        (_enabled && (widget.danger || widget.glow))) {
+      return AdaptiveInk(builder: (context, _) => _buildButton(context, p));
+    }
+    // голая иконка лежит прямо на карточке, у остальных своя заливка; в
+    // лёгком режиме она почти непрозрачная
+    final bareIcon = widget.flat && widget.label == null;
+    return AdaptiveInk(
+      fill: bareIcon
+          ? null
+          : GlassScope.lightOf(context)
+          ? Color.alphaBlend(p.glassFill, _lightBacking(p))
+          : p.glassFill,
+      builder: _buildButton,
+    );
+  }
+
+  /// Подложка кнопки в лёгком режиме (без размытия).
+  static Color _lightBacking(GlassPalette p) => p.isOverlay
+      ? const Color(0xD9123563)
+      : p.backgroundBottom.withValues(alpha: 0.85);
+
+  Widget _buildButton(BuildContext context, GlassPalette p) {
     final light = GlassScope.lightOf(context);
     final on = widget.active || widget.primary;
     final tint = widget.tint;
@@ -542,12 +577,7 @@ class _GlassButtonState extends State<GlassButton>
     if (light && !(on && tint == null)) {
       // Сплошной activeBlue в лёгком режиме не размываем подложкой:
       // иначе белый глиф окажется на бледном фоне.
-      fill = Color.alphaBlend(
-        fill,
-        p.isOverlay
-            ? const Color(0xD9123563)
-            : p.backgroundBottom.withValues(alpha: 0.85),
-      );
+      fill = Color.alphaBlend(fill, _lightBacking(p));
     }
     final hot = (_hover || _focus) && _enabled;
     if (widget.danger && _enabled) {
@@ -565,14 +595,15 @@ class _GlassButtonState extends State<GlassButton>
       border = Colors.transparent;
     }
 
+    final lightInk = p.text.computeLuminance() > 0.5;
     Color fg;
     if (!_enabled) {
       fg = p.textMuted.withValues(alpha: 0.5);
     } else if (tint != null) {
       fg = Color.lerp(
         tint,
-        p.isDark ? Colors.white : Colors.black,
-        p.isDark ? 0.5 : 0.3,
+        lightInk ? Colors.white : Colors.black,
+        lightInk ? 0.5 : 0.3,
       )!;
     } else if (widget.danger || widget.glow || on) {
       fg = Colors.white;
@@ -605,7 +636,8 @@ class _GlassButtonState extends State<GlassButton>
                 child: Text(
                   widget.label!,
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: widget.labelOverflow != TextOverflow.fade,
+                  overflow: widget.labelOverflow,
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
@@ -623,6 +655,33 @@ class _GlassButtonState extends State<GlassButton>
             ],
           )
         : _icon(iconSize, fg);
+    final squeezes =
+        hasLabel &&
+        !widget.expand &&
+        widget.labelOverflow == TextOverflow.fade;
+    if (squeezes) {
+      // Кнопка может стать уже своих полей: вплоть до кружка со значком.
+      final full = content;
+      content = LayoutBuilder(
+        builder: (context, box) => box.maxWidth >= 60
+            ? Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: full,
+              )
+            : SizedBox(
+                width: box.maxWidth,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: ((box.maxWidth - 18) / 2).clamp(0.0, 16.0),
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _icon(18, fg),
+                  ),
+                ),
+              ),
+      );
+    }
 
     final Duration d = Motion.of(context, Motion.micro, light: light);
     // Тень — отдельным слоем снаружи: GlassBackdrop обрежет всё внутри
@@ -669,19 +728,21 @@ class _GlassButtonState extends State<GlassButton>
         spreadRadius: 6,
       ),
     ];
+    final rimWidth = tint != null && on ? 1.3 : 1.0;
     // размер — без анимации (твин между «по содержимому» и фиксированной
     // шириной даёт бесконечность); анимируются только цвета и свежение
     Widget face = AnimatedContainer(
       duration: d,
       curve: Curves.easeOut,
-      padding: hasLabel
+      padding: hasLabel && !squeezes
           ? const EdgeInsets.symmetric(horizontal: 16)
           : EdgeInsets.zero,
       alignment: hasLabel && !widget.expand ? null : Alignment.center,
       decoration: BoxDecoration(
         color: fill,
         borderRadius: br,
-        border: Border.all(color: border, width: tint != null && on ? 1.3 : 1),
+        // Саму кромку рисует GlassRim ниже; здесь только её место в раскладке.
+        border: Border.all(color: Colors.transparent, width: rimWidth),
       ),
       foregroundDecoration: (light || flatIcon)
           ? null
@@ -702,6 +763,24 @@ class _GlassButtonState extends State<GlassButton>
       child: hasLabel && !widget.expand
           ? Center(widthFactor: 1, child: content)
           : content,
+    );
+    // Кромка с переливом; цвет анимируется, как заливка.
+    face = TweenAnimationBuilder<Color?>(
+      duration: d,
+      curve: Curves.easeOut,
+      tween: ColorTween(end: border),
+      child: face,
+      builder: (context, color, child) => GlassRim(
+        radius: radius,
+        width: rimWidth,
+        color: color ?? border,
+        unlit: border == p.glassBorder && !p.isDark
+            ? p.text.withValues(alpha: 0.16)
+            : null,
+        glint: _enabled ? (p.isDark ? 0.75 : 1) : 0.4,
+        shimmer: !light,
+        child: child!,
+      ),
     );
 
     // Мутное стекло под кнопкой — только когда кнопка плавает поверх
@@ -995,8 +1074,9 @@ class _SegmentedSegmentState extends State<_SegmentedSegment>
   void ppActivate() => widget.onSelect();
 
   @override
-  Widget build(BuildContext context) {
-    final p = GlassScope.paletteOf(context);
+  Widget build(BuildContext context) => AdaptiveInk(builder: _buildSegment);
+
+  Widget _buildSegment(BuildContext context, GlassPalette p) {
     final selected = widget.selected;
     // Выключенный сегмент: приглушённый глиф и подпись, без свечения и
     // морфы — то же правило disabled, что у кнопок инструментов.
