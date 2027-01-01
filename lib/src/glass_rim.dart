@@ -157,6 +157,9 @@ class _GlassRimState extends State<GlassRim> {
   static const double _spotSize = 70;
   bool _still = false;
 
+  /// Поверх открыт диалог или меню: указатель светит им, а не нам.
+  bool _covered = false;
+
   @override
   void initState() {
     super.initState();
@@ -176,6 +179,8 @@ class _GlassRimState extends State<GlassRim> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _covered = !(ModalRoute.isCurrentOf(context) ?? true);
+    if (_covered) _aim();
     if (_still) {
       _angle.value = GlassLight.restAngle;
       _spot.value = (Offset.zero, 0);
@@ -203,7 +208,7 @@ class _GlassRimState extends State<GlassRim> {
   (Offset, double) _spotTarget() {
     const none = (Offset.zero, 0.0);
     final mp = MagneticPointer.instance;
-    if (!mp.hasPoint || mp.amount < 0.003) return none;
+    if (_covered || !mp.hasPoint || mp.amount < 0.003) return none;
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return none;
     final at = box.globalToLocal(mp.point);
@@ -219,7 +224,7 @@ class _GlassRimState extends State<GlassRim> {
   double _target() {
     final rest = GlassLight.instance.angle.value;
     final mp = MagneticPointer.instance;
-    if (!mp.hasPoint || mp.amount < 0.003) return rest;
+    if (_covered || !mp.hasPoint || mp.amount < 0.003) return rest;
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return rest;
     final v = mp.point - box.localToGlobal(box.size.center(Offset.zero));

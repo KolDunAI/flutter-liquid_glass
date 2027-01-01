@@ -96,6 +96,7 @@ class MagneticPointer {
   Ticker? _ticker;
   SchedulerBinding? _binding;
   Duration? _lastElapsed;
+  int _calmTicks = 0;
 
   void down(Offset global) {
     _phase = 2;
@@ -138,6 +139,12 @@ class MagneticPointer {
     _start();
   }
 
+  /// Курсор ушёл из окна: притяжение и блики гаснут. Зажатый указатель
+  /// продолжает вести, его отпускание придёт отдельно.
+  void leave() {
+    if (_phase == 1) up();
+  }
+
   /// Полный сброс (корень экрана размонтирован — тесты/смена экранов).
   void reset() {
     _phase = 0;
@@ -150,6 +157,7 @@ class MagneticPointer {
   }
 
   void _start() {
+    _calmTicks = 0;
     final b = SchedulerBinding.instance;
     if (_ticker == null || !identical(_binding, b)) {
       _ticker?.dispose();
@@ -192,14 +200,17 @@ class MagneticPointer {
     _recomputeNearest();
     revision.value++;
 
+    // Указатель стоит на месте — кадры не нужны, даже если он над окном или
+    // зажат; следующее движение снова запустит тикер. Ещё несколько тактов
+    // даём элементам: они сглаживают передачу «ближайшего» сами.
     final settled =
-        _phase == 0 &&
-        amount.abs() < 0.002 &&
+        (_targetAmount - amount).abs() < 0.002 &&
         _amountVel.abs() < 0.02 &&
         (targetPoint - point).distance < 0.25 &&
         _pointVel.distance < 1.0;
-    if (settled) {
-      amount = 0;
+    _calmTicks = settled ? _calmTicks + 1 : 0;
+    if (_calmTicks >= 24) {
+      amount = _targetAmount;
       _amountVel = 0;
       point = targetPoint;
       _pointVel = Offset.zero;
@@ -244,7 +255,13 @@ class _MagneticPointerHostState extends State<MagneticPointerHost> {
       onPointerHover: (e) => mp.hover(e.position),
       onPointerUp: (_) => mp.up(),
       onPointerCancel: (_) => mp.up(),
-      child: widget.child,
+      child: MouseRegion(
+        // Не opaque: false — тогда предки считали бы касание промахом и
+        // «тап мимо» (TapRegion) не работал бы.
+        hitTestBehavior: HitTestBehavior.translucent,
+        onExit: (_) => mp.leave(),
+        child: widget.child,
+      ),
     );
   }
 }
@@ -312,6 +329,9 @@ class _MagneticMorphState extends State<MagneticMorph> {
   Widget build(BuildContext context) {
     if (!widget.enabled) return widget.child;
     final mp = MagneticPointer.instance;
+    // Под открытым диалогом или меню элементы не тянутся к указателю.
+    final covered = !(ModalRoute.isCurrentOf(context) ?? true);
+    if (covered) mp.unregisterMorph(this);
     return AnimatedBuilder(
       animation: mp.revision,
       child: widget.child,
@@ -328,7 +348,9 @@ class _MagneticMorphState extends State<MagneticMorph> {
           transformHitTests: false,
           child: child,
         );
-        if (!mp.hasPoint || mp.amount.abs() < 0.003) return identity();
+        if (covered || !mp.hasPoint || mp.amount.abs() < 0.003) {
+          return identity();
+        }
         if (MediaQuery.disableAnimationsOf(context)) return identity();
 
         final found = context.findRenderObject() as RenderBox?;

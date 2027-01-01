@@ -183,4 +183,61 @@ void main() {
     await tester.pumpAndSettle();
     expect(await alphaAt(540, 0), closeTo(before, 2));
   });
+
+  testWidgets('a dialog takes the pointer light from the screen below', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final page = GlobalKey();
+    final dialog = GlobalKey();
+    Widget rim(GlobalKey key, Size size) => Center(
+      child: RepaintBoundary(
+        key: key,
+        child: GlassRim(
+          panel: true,
+          radius: 20,
+          width: 2,
+          color: const Color(0x40FFFFFF),
+          child: SizedBox.fromSize(size: size),
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MagneticPointerHost(child: child!),
+        home: rim(page, const Size(600, 420)),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await tester.pump();
+    showDialog<void>(
+      context: page.currentContext!,
+      builder: (_) => rim(dialog, const Size(600, 400)),
+    );
+    await tester.pumpAndSettle();
+    Future<int> topAt(GlobalKey key, int x) async {
+      final data = (await tester.runAsync<ByteData?>(() async {
+        final box =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await box.toImage();
+        return image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      }))!;
+      return data.getUint8(x * 4 + 3);
+    }
+
+    final pageBefore = await topAt(page, 540);
+    final dialogBefore = await topAt(dialog, 540);
+    final finger = await tester.startGesture(
+      tester.getTopLeft(find.byKey(dialog)) + const Offset(540, 10),
+    );
+    await tester.pumpAndSettle(const Duration(milliseconds: 16));
+    expect(await topAt(dialog, 540), greaterThan(dialogBefore + 60));
+    expect(await topAt(page, 540), closeTo(pageBefore, 2));
+    await finger.up();
+    await tester.pumpAndSettle();
+  });
 }
