@@ -7,10 +7,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'palette.dart';
 
-ThemeData buildTheme(GlassPalette p) {
+/// [seed] — основа остальных цветов Material (переключатели, поля): свой
+/// бренд-цвет приложения; по умолчанию цвет библиотеки.
+ThemeData buildTheme(GlassPalette p, {Color? seed}) {
   final scheme =
       ColorScheme.fromSeed(
-        seedColor: GlassPalette.brandBlue,
+        seedColor: seed ?? GlassPalette.brandBlue,
         brightness: p.brightness,
       ).copyWith(
         primary: p.accent,
