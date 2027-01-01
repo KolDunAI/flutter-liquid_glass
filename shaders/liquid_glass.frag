@@ -66,8 +66,10 @@ void main() {
   float lens = sin(3.14159265 * t);
   vec2 sp = p - n * (lens * u_refraction);
 
+  // Since Flutter 3.47 the backdrop texture is top-down on every backend;
+  // flipping it there shows the other end of the screen in the glass.
   vec2 uv = sp / size;
-#ifdef IMPELLER_TARGET_OPENGLES
+#if defined(IMPELLER_TARGET_OPENGLES) && !defined(IMPELLER_OPENGLES_UNFLIPPED_DEPRECATED)
   uv.y = 1.0 - uv.y;
 #endif
 
@@ -80,7 +82,7 @@ void main() {
   float ca_amt = rim_profile * 0.85;
   if (ca_amt > 0.001) {
     vec2 ca = n * (rim_profile * 1.8) / size;
-#ifdef IMPELLER_TARGET_OPENGLES
+#if defined(IMPELLER_TARGET_OPENGLES) && !defined(IMPELLER_OPENGLES_UNFLIPPED_DEPRECATED)
     ca.y = -ca.y;
 #endif
     col.r = mix(col.r, texture(u_texture_input, uv + ca).r, ca_amt);

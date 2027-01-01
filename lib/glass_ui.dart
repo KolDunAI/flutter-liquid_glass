@@ -22,6 +22,7 @@
 /// ```
 library;
 
+export 'src/adaptive_ink.dart';
 export 'src/app_theme.dart';
 export 'src/editable_name.dart';
 export 'src/edge_interaction.dart';

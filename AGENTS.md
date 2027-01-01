@@ -127,6 +127,7 @@ MaterialApp(
 | `lib/src/glass.dart` | `GlassScope`, `GlassBackdrop`, `GlassCard`, `GlassButton`, `GlassSegmented`, `GlassBackground` (aurora), `StaggerIn`, `PanelLabel` |
 | `lib/src/glass_dialog.dart` | `GlassDialog`, `showGlassMenu`, `GlassMenuItem` |
 | `lib/src/liquid_glass.dart` + `shaders/liquid_glass.frag` | `LiquidGlassBackdrop`: рефракция кромки + хроматическая кайма шейдером, движковый блюр поверх; Impeller-only, на Skia — blur-фолбэк |
+| `lib/src/adaptive_ink.dart` | `AdaptiveBackdrop` (обернуть фон/холст под стеклом), `AdaptiveInk`: текст и значки `GlassButton`/`GlassSegmented` тёмные над светлым фоном и светлые над тёмным, переход плавный; без `AdaptiveBackdrop` — цвета палитры |
 | `lib/src/magnetic_morph.dart` | `MagneticPointer` (один тикер на приложение), `MagneticPointerHost`, `MagneticMorph` (кнопка сдвигается к указателю и чуть растёт; контур не деформировать — клипы ломали hit-test) |
 | `lib/src/glass_slider.dart` | `GlassSlider`: стеклянный трек+ползунок, ползунок прилипает к указателю |
 | `lib/src/shape_icons.dart`, `editable_name.dart`, `scrub.dart` | иконки-фигуры, редактируемое имя, «скраб» чисел |

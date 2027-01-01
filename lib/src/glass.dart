@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'adaptive_ink.dart';
 import 'palette.dart';
 import 'liquid_glass.dart';
 import 'magnetic_morph.dart';
@@ -142,21 +143,22 @@ class GlassCard extends StatelessWidget {
         : p.glassFill;
 
     if (light) {
+      final backed = Color.alphaBlend(
+        fill,
+        p.backgroundBottom.withValues(alpha: 0.85),
+      );
       // Лёгкий режим: сплошная тонированная подложка ≈ 85 %, без размытия,
       // зерна и теней.
       return Container(
         decoration: BoxDecoration(
-          color: Color.alphaBlend(
-            fill,
-            p.backgroundBottom.withValues(alpha: 0.85),
-          ),
+          color: backed,
           borderRadius: br,
           border: Border.all(
             color: tint?.withValues(alpha: 0.55) ?? p.glassBorder,
           ),
         ),
         padding: padding,
-        child: child,
+        child: GlassSurface(fill: backed, child: child),
       );
     }
 
@@ -218,7 +220,9 @@ class GlassCard extends StatelessWidget {
         ),
         Padding(
           padding: padding,
-          child: RepaintBoundary(child: child),
+          child: RepaintBoundary(
+            child: GlassSurface(fill: fill, child: child),
+          ),
         ),
       ],
     );
@@ -513,8 +517,15 @@ class _GlassButtonState extends State<GlassButton>
   static const dangerBorder = Color(0xFFE5534B);
 
   @override
-  Widget build(BuildContext context) {
-    final p = GlassScope.paletteOf(context);
+  Widget build(BuildContext context) => AdaptiveInk(
+    // голая иконка лежит прямо на карточке, у остальных своя заливка
+    fill: widget.flat && widget.label == null
+        ? null
+        : GlassScope.paletteOf(context).glassFill,
+    builder: _buildButton,
+  );
+
+  Widget _buildButton(BuildContext context, GlassPalette p) {
     final light = GlassScope.lightOf(context);
     final on = widget.active || widget.primary;
     final tint = widget.tint;
@@ -565,14 +576,15 @@ class _GlassButtonState extends State<GlassButton>
       border = Colors.transparent;
     }
 
+    final lightInk = p.text.computeLuminance() > 0.5;
     Color fg;
     if (!_enabled) {
       fg = p.textMuted.withValues(alpha: 0.5);
     } else if (tint != null) {
       fg = Color.lerp(
         tint,
-        p.isDark ? Colors.white : Colors.black,
-        p.isDark ? 0.5 : 0.3,
+        lightInk ? Colors.white : Colors.black,
+        lightInk ? 0.5 : 0.3,
       )!;
     } else if (widget.danger || widget.glow || on) {
       fg = Colors.white;
@@ -995,8 +1007,9 @@ class _SegmentedSegmentState extends State<_SegmentedSegment>
   void ppActivate() => widget.onSelect();
 
   @override
-  Widget build(BuildContext context) {
-    final p = GlassScope.paletteOf(context);
+  Widget build(BuildContext context) => AdaptiveInk(builder: _buildSegment);
+
+  Widget _buildSegment(BuildContext context, GlassPalette p) {
     final selected = widget.selected;
     // Выключенный сегмент: приглушённый глиф и подпись, без свечения и
     // морфы — то же правило disabled, что у кнопок инструментов.
