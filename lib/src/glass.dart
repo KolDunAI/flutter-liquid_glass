@@ -106,6 +106,10 @@ class GlassBackdrop extends StatelessWidget {
   }
 }
 
+/// Свой рисунок значка вместо [IconData]: приложение с собственным набором
+/// иконок рисует их в размере и цвете, которые выбрало стекло.
+typedef GlassIconBuilder = Widget Function(double size, Color color);
+
 /// Стеклянная карточка по рецепту гайда 3.1.
 class GlassCard extends StatelessWidget {
   const GlassCard({
@@ -117,6 +121,7 @@ class GlassCard extends StatelessWidget {
     this.glow = false,
     this.tint,
     this.blur = true,
+    this.fit = StackFit.loose,
   });
 
   final Widget child;
@@ -128,6 +133,10 @@ class GlassCard extends StatelessWidget {
   final bool glow;
   final Color? tint;
   final bool blur;
+
+  /// Как размеры карточки передаются содержимому. `passthrough` — как у
+  /// обычного контейнера: заданная снаружи ширина растягивает содержимое.
+  final StackFit fit;
 
   @override
   Widget build(BuildContext context) {
@@ -205,6 +214,7 @@ class GlassCard extends StatelessWidget {
     // его границами. Клипится только слой заливки (внутри GlassBackdrop).
     Widget body = Stack(
       clipBehavior: Clip.none,
+      fit: fit,
       children: [
         Positioned.fill(
           child: GlassBackdrop(
@@ -254,7 +264,8 @@ class GlassCard extends StatelessWidget {
 class GlassButton extends StatefulWidget {
   const GlassButton({
     super.key,
-    required this.icon,
+    this.icon,
+    this.iconBuilder,
     required this.tooltip,
     this.label,
     this.onPressed,
@@ -277,7 +288,23 @@ class GlassButton extends StatefulWidget {
     this.flat = false,
     this.pinnable = false,
     this.labelOverflow = TextOverflow.ellipsis,
-  });
+    this.blur,
+    this.activeScale = kGlassPressedScale,
+  }) : assert(
+         icon != null || iconBuilder != null || shape != null || glyph != null,
+         'Кнопке нужен значок',
+       );
+
+  /// Размер выбранной кнопки. Широкой капсуле в тесном ряду ставят 1:
+  /// прибавка в 10 % ширины накрыла бы соседей.
+  final double activeScale;
+
+  /// Размывать ли фон под кнопкой. null — по обычному правилу: [bare] или
+  /// палитра поверх холста. Кнопке на уже размытой карточке передают false.
+  final bool? blur;
+
+  /// Свой рисунок значка вместо [icon].
+  final GlassIconBuilder? iconBuilder;
 
   /// Что делать с подписью, которой не хватает места. `fade` не меняет
   /// ширину рывками по буквам — для кнопок, которые плавно сужаются.
@@ -318,7 +345,7 @@ class GlassButton extends StatefulWidget {
   /// Наведение мыши или пера (для круговых вариантов инструмента).
   final ValueChanged<bool>? onHover;
 
-  final IconData icon;
+  final IconData? icon;
   final String tooltip;
   final String? label;
   final VoidCallback? onPressed;
@@ -512,6 +539,8 @@ class _GlassButtonState extends State<GlassButton>
             ),
           ),
         )
+      : widget.iconBuilder != null
+      ? widget.iconBuilder!(size, fg)
       : widget.shape == null
       ? Icon(widget.icon, size: size, color: fg)
       : CustomPaint(
@@ -656,9 +685,7 @@ class _GlassButtonState extends State<GlassButton>
           )
         : _icon(iconSize, fg);
     final squeezes =
-        hasLabel &&
-        !widget.expand &&
-        widget.labelOverflow == TextOverflow.fade;
+        hasLabel && !widget.expand && widget.labelOverflow == TextOverflow.fade;
     if (squeezes) {
       // Кнопка может стать уже своих полей: вплоть до кружка со значком.
       final full = content;
@@ -797,7 +824,7 @@ class _GlassButtonState extends State<GlassButton>
           !widget.glow &&
           !solidOn &&
           !flatIcon &&
-          (p.isOverlay || widget.bare),
+          (widget.blur ?? (p.isOverlay || widget.bare)),
       child: face,
     );
     face = AnimatedContainer(
@@ -897,7 +924,9 @@ class _GlassButtonState extends State<GlassButton>
         widthFactor: 1,
         heightFactor: 1,
         child: AnimatedScale(
-          scale: (widget.pinnable && ppPressed) || widget.active
+          scale: widget.active
+              ? widget.activeScale
+              : widget.pinnable && ppPressed
               ? kGlassPressedScale
               : 1.0,
           duration: Motion.quick,
@@ -994,11 +1023,15 @@ class GlassSegmented<T> extends StatelessWidget {
     required this.items,
     required this.onChanged,
     this.enabled = true,
+    this.iconBuilder,
   });
 
   final T value;
   final List<({T value, IconData icon, String label, bool showLabel})> items;
   final ValueChanged<T> onChanged;
+
+  /// Свой рисунок значка сегмента; тогда `icon` в [items] не используется.
+  final Widget Function(T value, double size, Color color)? iconBuilder;
 
   /// Включён ли переключатель: выключенные сегменты не реагируют и не
   /// анимируются (правило кнопок инструментов).
@@ -1018,6 +1051,9 @@ class GlassSegmented<T> extends StatelessWidget {
             Flexible(
               child: _SegmentedSegment(
                 icon: it.icon,
+                iconBuilder: iconBuilder == null
+                    ? null
+                    : (size, color) => iconBuilder!(it.value, size, color),
                 label: it.label,
                 showLabel: it.showLabel,
                 selected: it.value == value,
@@ -1038,6 +1074,7 @@ class GlassSegmented<T> extends StatelessWidget {
 class _SegmentedSegment extends StatefulWidget {
   const _SegmentedSegment({
     required this.icon,
+    this.iconBuilder,
     required this.label,
     required this.showLabel,
     required this.selected,
@@ -1046,6 +1083,7 @@ class _SegmentedSegment extends StatefulWidget {
   });
 
   final IconData icon;
+  final GlassIconBuilder? iconBuilder;
   final String label;
   final bool showLabel;
   final bool selected;
@@ -1154,7 +1192,8 @@ class _SegmentedSegmentState extends State<_SegmentedSegment>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(widget.icon, size: 18, color: fg),
+                        widget.iconBuilder?.call(18, fg) ??
+                            Icon(widget.icon, size: 18, color: fg),
                         if (widget.showLabel) ...[
                           const SizedBox(width: 6),
                           Flexible(
