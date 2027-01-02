@@ -386,7 +386,13 @@ class _AdaptiveInkState extends State<AdaptiveInk>
     if (first || MediaQuery.disableAnimationsOf(context)) {
       _flip.value = to;
     } else {
-      _flip.animateTo(to, curve: Curves.easeOut);
+      _flip.animateTo(
+        to,
+        duration: Duration(
+          milliseconds: (GlassParam.inkFade.value * 1000).round(),
+        ),
+        curve: Curves.easeInOut,
+      );
     }
   }
 

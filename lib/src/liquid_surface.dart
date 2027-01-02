@@ -51,7 +51,32 @@ enum GlassMaterial {
   /// [color] с прозрачностью этого материала.
   Color fill(Color color, {required bool dark}) {
     final a = alpha(dark: dark);
-    return a == null ? color : color.withValues(alpha: a);
+    return a == null ? color : tone(color).withValues(alpha: a);
+  }
+
+  /// [color] с насыщенностью и яркостью, настроенными для цветных и красных
+  /// кнопок; у остальных материалов — он сам.
+  Color tone(Color color) {
+    final (saturation, brightness) = switch (this) {
+      tinted => (GlassParam.colorSaturation, GlassParam.colorBrightness),
+      danger => (GlassParam.dangerSaturation, GlassParam.dangerBrightness),
+      _ => (null, null),
+    };
+    final s = saturation?.value ?? 1, b = brightness?.value ?? 1;
+    if (s == 1 && b == 1) return color;
+    final luma = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+    final c = [
+      for (final v in [color.r, color.g, color.b])
+        (luma + (v - luma) * s).clamp(0.0, 1.0),
+    ];
+    // ярче — сначала в том же тоне, а когда канал полон, светлее
+    final top = c.reduce(math.max);
+    final gain = top <= 0 ? 1.0 : math.min(b, math.max(1.0, 1 / top));
+    final white = gain <= 0 ? 0.0 : ((b / gain - 1) * 0.5).clamp(0.0, 1.0);
+    final [r, g, l] = [
+      for (final v in c) ui.lerpDouble(v * gain, 1, white)!.clamp(0.0, 1.0),
+    ];
+    return Color.from(alpha: color.a, red: r, green: g, blue: l);
   }
 
   /// Размытие под элементом; [large] — насколько он крупный ([sizeOf]).
@@ -328,7 +353,9 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
       Color.from(alpha: glint.clamp(0.0, 1.0), red: 1, green: 1, blue: 1),
       w.halo == null
           ? const Color(0x00000000)
-          : w.halo!.withValues(alpha: w.halo!.a * GlassParam.halo.value),
+          : w.material
+                .tone(w.halo!)
+                .withValues(alpha: w.halo!.a * GlassParam.halo.value),
       shadow.withValues(
         alpha: (shadow.a * GlassParam.shadow.value).clamp(0.0, 1.0),
       ),

@@ -90,10 +90,13 @@ void main() {
     await t.pumpAndSettle();
     // light glass under dark text, dark glass under light text
     expect(fill('A').computeLuminance(), greaterThan(0.7));
-    expect(fill('A').a, inExclusiveRange(fill('B').a, 0.8));
+    expect(fill('A').a, closeTo(GlassParam.fillButtonLight.value, 0.01));
+    expect(fill('B').a, closeTo(GlassParam.fillButtonDark.value, 0.01));
   });
 
   testWidgets('opaque glass keeps the colour of the theme', (t) async {
+    addTearDown(GlassTuning.instance.reset);
+    GlassTuning.instance[GlassParam.fillDialog] = 0.9;
     await t.pumpWidget(_app(GlassPalette.dark, solid: true));
     _backdrop(255, 255);
     await t.pumpAndSettle();
@@ -131,6 +134,23 @@ void main() {
     GlassTuning.instance[GlassParam.inkThreshold] = 0;
     await t.pumpAndSettle();
     expect((_dark(t, 'A'), _dark(t, 'B')), (true, true));
+  });
+
+  testWidgets('the glass turns from dark to light as slowly as set', (t) async {
+    addTearDown(GlassTuning.instance.reset);
+    GlassTuning.instance[GlassParam.inkFade] = 2;
+    Color ink() => t.widget<Text>(find.text('A')).style!.color!;
+    await t.pumpWidget(_app(GlassPalette.dark));
+    _backdrop(0, 0);
+    await t.pumpAndSettle();
+    final light = ink();
+    _backdrop(255, 255);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    final half = ink();
+    await t.pumpAndSettle();
+    expect(half, isNot(anyOf(light, ink())));
+    expect(_dark(t, 'A'), isTrue);
   });
 
   test('near equal contrast does not flicker', () {

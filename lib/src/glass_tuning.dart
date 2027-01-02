@@ -25,7 +25,7 @@ enum GlassParam {
     'Ширина края, кнопки',
     2,
     40,
-    13,
+    11.162,
     'px',
   ),
   lensBevelLarge(
@@ -34,7 +34,7 @@ enum GlassParam {
     'Ширина края, большие панели',
     4,
     80,
-    26,
+    24.569,
     'px',
   ),
   sizeSmall(
@@ -43,7 +43,7 @@ enum GlassParam {
     'Размер, до которого стекло тонкое',
     20,
     100,
-    40,
+    39.025,
     'px',
   ),
   sizeLarge(
@@ -52,7 +52,7 @@ enum GlassParam {
     'Размер, с которого стекло толстое',
     40,
     240,
-    88,
+    94.896,
     'px',
   ),
   lensStrength(
@@ -61,7 +61,7 @@ enum GlassParam {
     'Сила искажения',
     0,
     3,
-    1.1,
+    1.334,
     '×',
   ),
   lensDispersion(
@@ -70,7 +70,7 @@ enum GlassParam {
     'Радужная кайма',
     0,
     0.6,
-    0.08,
+    0.07,
   ),
   lensSaturation(
     GlassParamGroup.lens,
@@ -78,7 +78,7 @@ enum GlassParam {
     'Насыщенность',
     0.5,
     2.5,
-    1.35,
+    1.653,
     '×',
   ),
   blurButton(
@@ -87,7 +87,7 @@ enum GlassParam {
     'Размытие, кнопки',
     0,
     20,
-    2,
+    0.99,
     'px',
   ),
   blurCard(
@@ -96,7 +96,7 @@ enum GlassParam {
     'Размытие, панели',
     0,
     30,
-    7,
+    3.292,
     'px',
   ),
   blurClear(
@@ -105,7 +105,7 @@ enum GlassParam {
     'Размытие, прозрачные панели',
     0,
     30,
-    2,
+    1.009,
     'px',
   ),
   blurDialog(
@@ -114,7 +114,7 @@ enum GlassParam {
     'Размытие, диалоги и меню',
     0,
     30,
-    12,
+    0.993,
     'px',
   ),
   toneDark(
@@ -123,7 +123,7 @@ enum GlassParam {
     'Затемнение под тёмным стеклом',
     0,
     0.9,
-    0.6,
+    0.276,
   ),
   toneLight(
     GlassParamGroup.lens,
@@ -131,12 +131,12 @@ enum GlassParam {
     'Осветление под светлым стеклом',
     0,
     0.9,
-    0.4,
+    0.575,
   ),
   shareBackdrop(
     GlassParamGroup.lens,
-    'Shared backdrop (faster), 0 or 1',
-    'Общий снимок фона (быстрее), 0 или 1',
+    'Shared backdrop (faster)',
+    'Общий снимок фона (быстрее)',
     0,
     1,
     1,
@@ -148,7 +148,7 @@ enum GlassParam {
     'Порог затемнения: яркость фона',
     0,
     100,
-    60,
+    60.893,
     '%',
   ),
   fillButtonDark(
@@ -157,7 +157,7 @@ enum GlassParam {
     'Заливка кнопок, тёмная',
     0,
     1,
-    0.09,
+    0.154,
   ),
   fillButtonLight(
     GlassParamGroup.material,
@@ -165,7 +165,7 @@ enum GlassParam {
     'Заливка кнопок, светлая',
     0,
     1,
-    0.24,
+    0.1,
   ),
   fillCardDark(
     GlassParamGroup.material,
@@ -173,7 +173,7 @@ enum GlassParam {
     'Заливка панелей, тёмная',
     0,
     1,
-    0.09,
+    0.092,
   ),
   fillCardLight(
     GlassParamGroup.material,
@@ -181,7 +181,7 @@ enum GlassParam {
     'Заливка панелей, светлая',
     0,
     1,
-    0.3,
+    0.095,
   ),
   fillClear(
     GlassParamGroup.material,
@@ -197,7 +197,7 @@ enum GlassParam {
     'Заливка диалогов и меню',
     0,
     1,
-    0.58,
+    0.357,
   ),
   fillColor(
     GlassParamGroup.material,
@@ -205,7 +205,7 @@ enum GlassParam {
     'Заливка цветных кнопок',
     0,
     1,
-    0.48,
+    0.468,
   ),
   fillDanger(
     GlassParamGroup.material,
@@ -213,7 +213,43 @@ enum GlassParam {
     'Заливка красных кнопок',
     0,
     1,
-    0.55,
+    0.795,
+  ),
+  colorSaturation(
+    GlassParamGroup.material,
+    'Coloured buttons: saturation',
+    'Цветные кнопки: насыщенность',
+    0,
+    2,
+    1,
+    '×',
+  ),
+  colorBrightness(
+    GlassParamGroup.material,
+    'Coloured buttons: brightness',
+    'Цветные кнопки: яркость',
+    0,
+    2,
+    1,
+    '×',
+  ),
+  dangerSaturation(
+    GlassParamGroup.material,
+    'Red buttons: saturation',
+    'Красные кнопки: насыщенность',
+    0,
+    2,
+    1,
+    '×',
+  ),
+  dangerBrightness(
+    GlassParamGroup.material,
+    'Red buttons: brightness',
+    'Красные кнопки: яркость',
+    0,
+    2,
+    1,
+    '×',
   ),
   volume(
     GlassParamGroup.material,
@@ -221,16 +257,16 @@ enum GlassParam {
     'Объём у края',
     0,
     1,
-    0.22,
+    0.554,
   ),
-  shadow(GlassParamGroup.material, 'Shadow', 'Тень', 0, 2, 0.8, '×'),
+  shadow(GlassParamGroup.material, 'Shadow', 'Тень', 0, 2, 1.043, '×'),
   halo(
     GlassParamGroup.material,
     'Halo of active buttons',
     'Ореол активных кнопок',
     0,
     1,
-    0.3,
+    0.446,
   ),
 
   glintDark(
@@ -239,7 +275,7 @@ enum GlassParam {
     'Непрозрачность, тёмное стекло',
     0,
     1,
-    0.42,
+    0.54,
   ),
   glintLight(
     GlassParamGroup.glint,
@@ -247,17 +283,17 @@ enum GlassParam {
     'Непрозрачность, светлое стекло',
     0,
     1,
-    0.65,
+    0.703,
   ),
   glintWidth(GlassParamGroup.glint, 'Thickness', 'Толщина', 0.3, 4, 1.1, 'px'),
-  glintFocus(GlassParamGroup.glint, 'Sharpness', 'Собранность', 0.5, 8, 2.2),
+  glintFocus(GlassParamGroup.glint, 'Sharpness', 'Собранность', 0.5, 8, 0.5),
   glintOpposite(
     GlassParamGroup.glint,
     'Opposite side',
     'Противоположная сторона',
     0,
     1,
-    0.7,
+    0.985,
     '×',
   ),
   glintAngle(
@@ -266,7 +302,7 @@ enum GlassParam {
     'Направление света',
     -180,
     180,
-    -130,
+    -149.958,
     '°',
   ),
   glintTilt(
@@ -275,7 +311,7 @@ enum GlassParam {
     'Отклик на наклон',
     0,
     3,
-    0.8,
+    1.186,
     '×',
   ),
   glintLag(
@@ -284,18 +320,18 @@ enum GlassParam {
     'Плавность наклона',
     0,
     2,
-    0.5,
+    0.389,
     's',
   ),
 
-  glowStrength(GlassParamGroup.glow, 'Brightness', 'Яркость', 0, 1, 0.22),
+  glowStrength(GlassParamGroup.glow, 'Brightness', 'Яркость', 0, 1, 0.341),
   glowNeighbours(
     GlassParamGroup.glow,
     'Neighbouring glass',
     'Соседнее стекло',
     0,
     1,
-    0.4,
+    0.414,
     '×',
   ),
   glowStart(
@@ -304,7 +340,7 @@ enum GlassParam {
     'Начальный радиус',
     4,
     120,
-    18,
+    4,
     'px',
   ),
   glowEnd(
@@ -313,7 +349,7 @@ enum GlassParam {
     'Конечный радиус',
     10,
     300,
-    70,
+    59.916,
     'px',
   ),
   glowAttack(
@@ -322,7 +358,7 @@ enum GlassParam {
     'Загорается за',
     0.01,
     1,
-    0.12,
+    0.15,
     's',
   ),
   glowRelease(
@@ -340,7 +376,7 @@ enum GlassParam {
     'Отставание от пальца',
     0,
     0.6,
-    0.09,
+    0.057,
     's',
   ),
 
@@ -370,6 +406,16 @@ enum GlassParam {
     3,
     1,
     '×',
+  ),
+
+  inkFade(
+    GlassParamGroup.motion,
+    'Dark glass turns light in',
+    'Переход из тёмного в светлое за',
+    0.1,
+    3,
+    0.25,
+    's',
   ),
 
   meltStart(
@@ -432,6 +478,14 @@ enum GlassParam {
   final double min, max, initial;
   final String unit;
 
+  /// Выключатель: 0 или 1.
+  bool get isSwitch => this == shareBackdrop;
+
+  /// [v] в допустимых пределах. Раньше выключатель был слайдером, и его
+  /// случайно сдвигали: дробное значение — включено.
+  double fit(double v) =>
+      isSwitch ? (v > 0 ? 1 : 0) : v.clamp(min, max).toDouble();
+
   /// Текущее значение.
   double get value => GlassTuning.instance[this];
 }
@@ -460,7 +514,7 @@ class GlassTuning extends ChangeNotifier {
 
   void operator []=(GlassParam p, double v) {
     if (!v.isFinite) return;
-    final next = v.clamp(p.min, p.max).toDouble();
+    final next = p.fit(v);
     if (next == _v[p.index]) return;
     _v[p.index] = next;
     notifyListeners();
@@ -509,7 +563,7 @@ class GlassTuning extends ChangeNotifier {
       final v = data[p.name];
       if (v is! num || !v.isFinite) continue;
       found = true;
-      _v[p.index] = v.toDouble().clamp(p.min, p.max).toDouble();
+      _v[p.index] = p.fit(v.toDouble());
     }
     if (found) notifyListeners();
     return found;
