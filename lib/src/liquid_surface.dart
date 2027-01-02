@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'edge_melt.dart' show RenderEdgeMelt;
@@ -101,16 +102,26 @@ enum GlassMaterial {
   }
 }
 
-/// Общий снимок фона для соседних элементов: линзы плавающих кнопок берут
-/// его один раз за кадр, а не каждая свой, это заметно дешевле. Элементы
-/// группы не видят друг друга, а панели ([GlassCard]) в ней не место: после
-/// двух новых снимков Impeller затирает общий. Панель сама заводит группу
-/// для того, что на ней лежит.
+/// Общий снимок фона для соседних элементов: линзы берут его один раз за
+/// кадр, а не каждая свой. Каждый новый снимок — копия всего экрана, на
+/// телефоне это самая дорогая часть кадра. Элементы группы не видят друг
+/// друга; панель ([GlassCard]) сама заводит группу для того, что на ней лежит.
 class LensGroup extends StatefulWidget {
-  const LensGroup({super.key, this.onlyIfNone = false, required this.child});
+  const LensGroup({
+    super.key,
+    this.onlyIfNone = false,
+    this.floor = false,
+    required this.child,
+  });
 
   /// Не заводить новую, если группа уже есть.
   final bool onlyIfNone;
+
+  /// Группа всего экрана: её снимок берут и панели, так что стекло всего
+  /// интерфейса обходится одним снимком. Он делается там, где стоит
+  /// [LensFloor]. То, что ложится поверх другого стекла (выезжающая панель,
+  /// чат), оборачивается в обычную [LensGroup].
+  final bool floor;
   final Widget child;
 
   @override
@@ -127,17 +138,164 @@ class _LensGroupState extends State<LensGroup> {
   Widget build(BuildContext context) =>
       widget.onlyIfNone && _LensScope.of(context) != null
       ? widget.child
-      : _LensScope(id: _id, child: widget.child);
+      : _LensScope(id: _id, floor: widget.floor, child: widget.child);
+}
+
+/// [LensGroup] для части интерфейса, внутри которой элементы не перекрывают
+/// друг друга: если выше есть группа экрана, берётся она.
+class LensPart extends StatelessWidget {
+  const LensPart({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      _LensScope.of(context)?.floor ?? false ? child : LensGroup(child: child);
+}
+
+/// Здесь делается снимок для [LensGroup.floor]: сразу над холстом, под всем
+/// стеклом. Без этого его сделал бы первый элемент, а он может быть внутри
+/// слоя с прозрачностью, где холста не видно.
+class LensFloor extends StatelessWidget {
+  const LensFloor({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: GlassTuning.instance,
+    builder: (context, _) {
+      final scope = _LensScope.of(context);
+      return scope == null ||
+              !scope.floor ||
+              GlassParam.shareBackdrop.value < 0.5 ||
+              !LiquidGlassShader.isSupported
+          ? const SizedBox.shrink()
+          : SizedBox.square(dimension: 1, child: _FloorBox(scope.id));
+    },
+  );
+}
+
+class _FloorBox extends LeafRenderObjectWidget {
+  const _FloorBox(this.id);
+  final int id;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderFloor(id);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderFloor r) {
+    if (r.id == id) return;
+    r
+      ..id = id
+      ..markNeedsPaint();
+  }
+}
+
+class _RenderFloor extends RenderBox {
+  _RenderFloor(this.id);
+  int id;
+  final _clip = LayerHandle<ClipRectLayer>();
+  final _blur = LayerHandle<_BlurLayer>();
+
+  @override
+  bool get sizedByParent => true;
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.smallest;
+  @override
+  bool get isRepaintBoundary => true;
+  @override
+  bool get alwaysNeedsCompositing => true;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final blur = (_blur.layer ??= _BlurLayer())
+      ..sigma = 0.1
+      ..backdropId = id;
+    _clip.layer = context.pushClipRect(
+      true,
+      offset,
+      Offset.zero & size,
+      (ctx, o) => ctx.pushLayer(blur, (_, _) {}, o),
+      oldLayer: _clip.layer,
+    );
+  }
+
+  @override
+  void dispose() {
+    _clip.layer = null;
+    _blur.layer = null;
+    super.dispose();
+  }
+}
+
+/// Снимок фона, сделанный в этом кадре.
+class _Shot {
+  _Shot(this.engineId, this.at, {this.blur = 0, this.full = false});
+
+  /// Номер снимка для движка.
+  final int engineId;
+
+  /// Сколько снимков уже было, когда его сделали.
+  final int at;
+
+  /// Размытие панели, которого в снимке нет.
+  final double blur;
+
+  /// Снимок сделан позже панели: её заливка в нём уже есть.
+  final bool full;
+}
+
+/// Учёт снимков кадра, в порядке рисования. Impeller рисует на двух
+/// поверхностях по очереди, и следующий же снимок может затереть общий
+/// прежний, поэтому после него группе нужен новый.
+abstract final class _Shots {
+  static final _byId = <int, _Shot>{};
+  static final _times = <int, int>{};
+  static int _count = 0;
+  static bool _queued = false;
+
+  /// Сколько снимков было в последнем кадре.
+  static int last = 0;
+
+  static void _touch() {
+    if (_queued) return;
+    _queued = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      last = _count;
+      _queued = false;
+      _count = 0;
+      _byId.clear();
+      _times.clear();
+    });
+  }
+
+  /// Снимок, которым никто больше не воспользуется.
+  static void single() {
+    _touch();
+    _count++;
+  }
+
+  static _Shot take(int id) {
+    _touch();
+    final old = _byId[id];
+    if (old != null && old.at == _count) return old;
+    final n = _times[id] = (_times[id] ?? -1) + 1;
+    return _byId[id] = _Shot(id + (n << 32), ++_count, full: old != null);
+  }
+
+  /// Тому, что лежит на панели [id], достаётся снимок [shot].
+  static void lend(int id, _Shot shot, double blur) =>
+      _byId[id] = _Shot(shot.engineId, shot.at, blur: blur);
 }
 
 class _LensScope extends InheritedWidget {
   const _LensScope({
     required this.id,
+    this.floor = false,
     this.under = const Color(0x00000000),
     this.underDark = true,
     required super.child,
   });
   final int id;
+  final bool floor;
 
   /// Заливка панели, на которой лежит группа. Снимок сделан до неё, поэтому
   /// линза элемента добавляет её сама.
@@ -149,7 +307,9 @@ class _LensScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_LensScope old) =>
-      old.id != id || old.under != under || old.underDark != underDark;
+      old.id != id ||
+      old.floor != floor ||
+      old.under != under || old.underDark != underDark;
 }
 
 /// Скруглённый прямоугольник из двух цветов, в координатах стекла над ним:
@@ -363,8 +523,11 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
     final share = GlassParam.shareBackdrop.value >= 0.5;
     final large = w.material.isLarge;
     final outer = _LensScope.of(context);
-    // панель на панели берёт её снимок, остальные панели — свой
-    final scope = large && (outer?.under.a ?? 0) == 0 ? null : outer;
+    // панель берёт снимок экрана или панели под ней, иначе делает свой
+    final scope =
+        large && !(outer?.floor ?? false) && (outer?.under.a ?? 0) == 0
+        ? null
+        : outer;
     // на панели фон уже размыт
     final onPanel = scope != null && scope.under.a > 0;
     final content = large && lens && share
@@ -391,7 +554,8 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
           haloBlur: w.haloBlur,
           shadowBlur: w.shadowBlur,
           shadowOffset: w.shadowOffset,
-          blur: w.blur ?? (onPanel && share ? 0 : null),
+          blur: w.blur,
+          onPanel: onPanel && share,
           // цветному стеклу и панелям — тон; мелкое само меняет светлоту
           tone: (w.material.isLarge ? 1 : 0.5) * presence,
           presence: presence,
@@ -433,6 +597,7 @@ class _Spec {
     required this.shadowBlur,
     required this.shadowOffset,
     required this.blur,
+    required this.onPanel,
     required this.tone,
     required this.presence,
     required this.lens,
@@ -455,6 +620,9 @@ class _Spec {
   /// null — от размера элемента.
   final double? shadowBlur, shadowOffset, blur;
   final bool dark, lens, blurOnly, plain, still;
+
+  /// Лежит на панели и берёт её снимок.
+  final bool onPanel;
   final int? backdropId, ownId;
   final Color under;
   final bool underDark;
@@ -474,6 +642,7 @@ class _Spec {
     shadowBlur,
     shadowOffset, //
     blur,
+    onPanel,
     tone,
     presence,
     lens,
@@ -541,6 +710,10 @@ typedef GlassShape = ({
 });
 
 class RenderLiquidSurface extends RenderProxyBox {
+  /// Снимков фона в последнем кадре.
+  @visibleForTesting
+  static int get debugSnapshots => _Shots.last;
+
   RenderLiquidSurface._(this._look, ui.FragmentProgram? program, this.route) {
     _program = program;
   }
@@ -586,10 +759,9 @@ class RenderLiquidSurface extends RenderProxyBox {
   double get _shadowBlur => _look.shadowBlur ?? 10 + 14 * _large;
   double get _shadowOffset => _look.shadowOffset ?? 2 + 4 * _large;
 
-  /// Снимок панели достаётся тому, что на ней лежит, поэтому её размытие
-  /// должно попасть в него: только отдельным фильтром.
-  bool _isWide(double blur) =>
-      blur > _Spec.softLimit || (_look.ownId != null && blur > 0);
+  /// Отдельный фильтр — это ещё один снимок, поэтому на панели, где фон уже
+  /// размыт, его нет.
+  bool _isWide(double blur) => blur > _Spec.softLimit && !_look.onPanel;
 
   /// Ширина линзы, размытие и тень сейчас.
   @visibleForTesting
@@ -941,6 +1113,26 @@ class _LensLayer extends ContainerLayer {
         ? Rect.zero
         : MatrixUtils.transformRect(m, shape.wall.shift(offset));
     final dark = spec.dark;
+    // Чей снимок: общий, свой с номером для тех, кто лежит на этой панели,
+    // или ничей. После своего размытия — всегда новый.
+    final own = spec.ownId, from = wide ? null : spec.backdropId;
+    _Shot? shot;
+    if (from != null) {
+      shot = _Shots.take(from);
+    } else if (own != null) {
+      shot = _Shots.take(own);
+    } else {
+      _Shots.single();
+    }
+    if (own != null) _Shots.lend(own, shot!, blur);
+    // в снимке под панелью нет её размытия и заливки: добавляет линза
+    final bare = spec.onPanel && !shot!.full;
+    final below = bare ? shot.blur : 0.0;
+    final soft = math.min(
+      math.sqrt(blur * blur + below * below),
+      math.max(blur, _Spec.softLimit),
+    );
+    final under = bare ? spec.under : const Color(0x00000000);
     double q(double v) => (v * 8).roundToDouble() / 8;
     final key = <double>[
       q(r.left),
@@ -957,17 +1149,14 @@ class _LensLayer extends ContainerLayer {
       q(wall.height),
       q(shape.wallRadius * scale),
       q(shape.blend * scale),
-      // у стекла на панели насыщенность добавляет уже панель
-      spec.under.a > 0
-          ? 1
-          : 1 + (GlassParam.lensSaturation.value - 1) * spec.presence,
+      1 + (GlassParam.lensSaturation.value - 1) * spec.presence,
       dark ? GlassParam.toneDark.value * spec.tone : 0,
       dark ? 0 : GlassParam.toneLight.value * spec.tone,
-      q(blur * scale),
-      spec.under.r,
-      spec.under.g,
-      spec.under.b,
-      spec.under.a,
+      q(soft * scale),
+      under.r,
+      under.g,
+      under.b,
+      under.a,
       GlassParam.lensSaturation.value,
       spec.underDark ? GlassParam.toneDark.value : 0,
       spec.underDark ? 0 : GlassParam.toneLight.value,
@@ -994,9 +1183,7 @@ class _LensLayer extends ContainerLayer {
     engineLayer = builder.pushBackdropFilter(
       _filter!,
       oldLayer: engineLayer as ui.BackdropFilterEngineLayer?,
-      // после своего размытия — новый снимок, он же достаётся тому, что
-      // лежит на панели
-      backdropId: spec.ownId ?? (wide ? null : spec.backdropId),
+      backdropId: shot?.engineId,
     );
     addChildrenToScene(builder);
     builder.pop();
@@ -1013,22 +1200,22 @@ class _BlurLayer extends ContainerLayer {
     if (v == _sigma && _filter != null) return;
     _sigma = v;
     _filter = ui.ImageFilter.blur(sigmaX: v, sigmaY: v);
-    markNeedsAddToScene();
   }
 
-  int? _backdropId;
-  set backdropId(int? v) {
-    if (v == _backdropId) return;
-    _backdropId = v;
-    markNeedsAddToScene();
-  }
+  int? backdropId;
+
+  /// Порядок снимков считается заново в каждом кадре ([_Shots]).
+  @override
+  bool get alwaysNeedsAddToScene => true;
 
   @override
   void addToScene(ui.SceneBuilder builder) {
+    final id = backdropId;
+    if (id == null) _Shots.single();
     engineLayer = builder.pushBackdropFilter(
       _filter!,
       oldLayer: engineLayer as ui.BackdropFilterEngineLayer?,
-      backdropId: _backdropId,
+      backdropId: id == null ? null : _Shots.take(id).engineId,
     );
     addChildrenToScene(builder);
     builder.pop();
