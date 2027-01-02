@@ -130,6 +130,7 @@ class GlassCard extends StatelessWidget {
     this.blur = true,
     this.fit = StackFit.loose,
     this.rim = false,
+    this.presence = 1,
   });
 
   final Widget child;
@@ -153,6 +154,9 @@ class GlassCard extends StatelessWidget {
   /// Больше ничего не меняет: блики по кромке есть у всех карточек.
   final bool rim;
 
+  /// 0 — только содержимое, 1 — стекло целиком ([LiquidSurface.presence]).
+  final double presence;
+
   @override
   Widget build(BuildContext context) {
     final p = GlassScope.paletteOf(context);
@@ -168,10 +172,12 @@ class GlassCard extends StatelessWidget {
         : base;
 
     if (light) {
-      final backed = Color.alphaBlend(
+      final solidColor = Color.alphaBlend(
         color,
         p.backgroundBottom.withValues(alpha: 0.85),
       );
+      final backed = solidColor.withValues(alpha: solidColor.a * presence);
+      final border = tint?.withValues(alpha: 0.55) ?? p.glassBorder;
       // Лёгкий режим: сплошная тонированная подложка ≈ 85 %, без размытия,
       // зерна и теней.
       return Container(
@@ -179,7 +185,7 @@ class GlassCard extends StatelessWidget {
           color: backed,
           borderRadius: BorderRadius.circular(radius),
           border: Border.all(
-            color: tint?.withValues(alpha: 0.55) ?? p.glassBorder,
+            color: border.withValues(alpha: border.a * presence),
           ),
         ),
         padding: padding,
@@ -187,6 +193,7 @@ class GlassCard extends StatelessWidget {
       );
     }
 
+    final fill = material.fill(color, dark: p.isDark);
     // Содержимое НЕ клипится рамкой карточки: увеличенная притяжением
     // кнопка у края выходит поверх контейнера и не срезается его границами.
     return LiquidSurface(
@@ -201,6 +208,7 @@ class GlassCard extends StatelessWidget {
       halo: glow ? p.glow.withValues(alpha: 1) : null,
       haloBlur: 28,
       lens: blur,
+      presence: presence,
       child: Stack(
         clipBehavior: Clip.none,
         fit: fit,
@@ -209,8 +217,8 @@ class GlassCard extends StatelessWidget {
             padding: padding,
             child: RepaintBoundary(
               child: GlassSurface(
-                fill: material.fill(color, dark: p.isDark),
-                dark: blur ? p.isDark : null,
+                fill: fill.withValues(alpha: fill.a * presence),
+                dark: blur && presence > 0.5 ? p.isDark : null,
                 child: child,
               ),
             ),

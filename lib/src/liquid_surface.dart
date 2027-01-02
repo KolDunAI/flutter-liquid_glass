@@ -143,6 +143,12 @@ class _Look {
   const _Look(this.fill, this.rim, this.glint, this.halo, this.shadow);
   final Color fill, rim, glint, halo, shadow;
 
+  _Look faded(double k) {
+    if (k == 1) return this;
+    Color f(Color c) => c.withValues(alpha: c.a * k);
+    return _Look(f(fill), f(rim), f(glint), f(halo), f(shadow));
+  }
+
   static _Look lerp(_Look a, _Look b, double t) => _Look(
     Color.lerp(a.fill, b.fill, t)!,
     Color.lerp(a.rim, b.rim, t)!,
@@ -195,6 +201,7 @@ class LiquidSurface extends StatefulWidget {
     this.shadowBlur,
     this.shadowOffset,
     this.opacity = 1,
+    this.presence = 1,
     this.glint = 1,
     this.lens = true,
     this.underlay,
@@ -228,6 +235,10 @@ class LiquidSurface extends StatefulWidget {
 
   /// Ослабляет заливку и блики: невыбранная плоская кнопка, выключенная.
   final double opacity;
+
+  /// Сколько стекла уже есть: при 0 от него не видно ничего, даже искажения,
+  /// содержимое остаётся. Для стекла, которое появляется вместе с движением.
+  final double presence;
 
   /// Множитель непрозрачности бликов.
   final double glint;
@@ -295,7 +306,8 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
   Widget build(BuildContext context) {
     final w = widget;
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final lens = w.lens && !w.plain && LiquidGlassShader.canRun;
+    final presence = w.presence.clamp(0.0, 1.0);
+    final lens = w.lens && !w.plain && presence > 0 && LiquidGlassShader.canRun;
     var fill = w.material.fill(w.color, dark: w.dark);
     if (!lens && w.material == GlassMaterial.dialog && !w.plain) {
       // без линзы фон под текстом не выравнивается по яркости
@@ -343,7 +355,8 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
       child: content,
       builder: (context, look, child) => _SurfaceBox(
         spec: _Spec(
-          look: look,
+          // без плавности: она уже есть в том движении, с которым стекло растёт
+          look: look.faded(presence),
           radius: w.radius,
           rimWidth: w.rimWidth ?? GlassParam.glintWidth.value,
           material: w.material,
@@ -353,11 +366,13 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
           shadowOffset: w.shadowOffset,
           blur: w.blur ?? (onPanel && share ? 0 : null),
           // цветному стеклу и панелям — тон; мелкое само меняет светлоту
-          tone: w.material.isLarge ? 1 : 0.5,
+          tone: (w.material.isLarge ? 1 : 0.5) * presence,
+          presence: presence,
           lens: lens,
           blurOnly:
               w.lens &&
               !w.plain &&
+              presence > 0 &&
               !LiquidGlassShader.canRun &&
               w.blur != 0 &&
               (w.floating ?? w.material.isLarge),
@@ -392,6 +407,7 @@ class _Spec {
     required this.shadowOffset,
     required this.blur,
     required this.tone,
+    required this.presence,
     required this.lens,
     required this.blurOnly,
     required this.plain,
@@ -407,7 +423,7 @@ class _Spec {
 
   final _Look look;
   final GlassMaterial material;
-  final double radius, rimWidth, haloBlur, tone, pixel;
+  final double radius, rimWidth, haloBlur, tone, presence, pixel;
 
   /// null — от размера элемента.
   final double? shadowBlur, shadowOffset, blur;
@@ -432,6 +448,7 @@ class _Spec {
     shadowOffset, //
     blur,
     tone,
+    presence,
     lens,
     blurOnly,
     plain,
@@ -537,7 +554,8 @@ class RenderLiquidSurface extends RenderProxyBox {
     GlassParam.lensBevelLarge.value,
     _large,
   )!;
-  double get _blurNow => _look.blur ?? _look.material.blurFor(_large);
+  double get _blurNow =>
+      (_look.blur ?? _look.material.blurFor(_large)) * _look.presence;
   double get _shadowBlur => _look.shadowBlur ?? 10 + 14 * _large;
   double get _shadowOffset => _look.shadowOffset ?? 2 + 4 * _large;
 
@@ -904,7 +922,7 @@ class _LensLayer extends ContainerLayer {
       q(r.height),
       q(shape.radius * scale),
       q(bevel * scale),
-      q(bevel * GlassParam.lensStrength.value * scale),
+      q(bevel * GlassParam.lensStrength.value * scale * spec.presence),
       GlassParam.lensDispersion.value,
       q(wall.left),
       q(wall.top),
@@ -913,7 +931,9 @@ class _LensLayer extends ContainerLayer {
       q(shape.wallRadius * scale),
       q(shape.blend * scale),
       // у стекла на панели насыщенность добавляет уже панель
-      spec.under.a > 0 ? 1 : GlassParam.lensSaturation.value,
+      spec.under.a > 0
+          ? 1
+          : 1 + (GlassParam.lensSaturation.value - 1) * spec.presence,
       dark ? GlassParam.toneDark.value * spec.tone : 0,
       dark ? 0 : GlassParam.toneLight.value * spec.tone,
       q(blur * scale),

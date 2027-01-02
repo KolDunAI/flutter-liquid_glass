@@ -57,6 +57,23 @@ void main() {
     expect((await show(t, 300, card())).debugDepth, last);
   });
 
+  testWidgets('glass appears with presence, at 0 only the content is left', (
+    t,
+  ) async {
+    Widget at(double v) => GlassCard(
+      presence: v,
+      padding: EdgeInsets.zero,
+      child: const SizedBox.expand(),
+    );
+    final full = await show(t, 88, at(1));
+    final (fill, blur) = (full.debugFill.a, full.debugDepth.blur);
+    final half = await show(t, 88, at(0.5));
+    expect(half.debugFill.a, closeTo(fill / 2, 0.01));
+    expect(half.debugDepth.blur, closeTo(blur / 2, 0.01));
+    final none = await show(t, 88, at(0));
+    expect((none.debugFill.a, none.debugDepth.blur), (0, 0));
+  });
+
   testWidgets('clear glass has its own settings', (t) async {
     final before = await show(t, 200, card(clear: true));
     final fill = before.debugFill.a, blur = before.debugDepth.blur;
