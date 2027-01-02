@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'adaptive_ink.dart';
@@ -140,52 +142,58 @@ class GlassTextButton extends StatelessWidget {
   Widget build(BuildContext context) => onPressed == null && !showDisabled
       ? const SizedBox.shrink()
       : Semantics(
-    button: true,
-    enabled: onPressed != null,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: Dims.minTouch),
-      child: Center(
-        widthFactor: 1,
-        heightFactor: 1,
-        child: GlassTile(
-          radius: 20,
-          onTap: onPressed,
+          button: true,
           enabled: onPressed != null,
-          selected: primary && onPressed != null,
-          danger: danger && onPressed != null,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 40, minWidth: 64),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (icon != null) ...[
-                    IconTheme.merge(
-                      data: const IconThemeData(size: 18),
-                      child: icon!,
+            constraints: const BoxConstraints(minHeight: Dims.minTouch),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: GlassTile(
+                radius: 20,
+                onTap: onPressed,
+                enabled: onPressed != null,
+                selected: primary && onPressed != null,
+                danger: danger && onPressed != null,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: 40,
+                    minWidth: 64,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 8,
                     ),
-                    const SizedBox(width: 8),
-                  ],
-                  Flexible(
-                    child: DefaultTextStyle.merge(
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      textAlign: TextAlign.center,
-                      child: child,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (icon != null) ...[
+                          IconTheme.merge(
+                            data: const IconThemeData(size: 18),
+                            child: icon!,
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Flexible(
+                          child: DefaultTextStyle.merge(
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            textAlign: TextAlign.center,
+                            child: child,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
-    ),
-  );
+        );
 }
 
 /// Переключатель: капля стекла переезжает по стеклянной дорожке.
@@ -525,7 +533,9 @@ class _GlassTextFieldState extends State<GlassTextField> {
 }
 
 /// Образец цвета, миниатюра: само изображение непрозрачно, стеклянная у
-/// него кромка с бликом. [selected] — толще и цветом выделения.
+/// него кромка с бликом. Кромка двойная, снаружи тёмная линия, внутри
+/// светлая: белое видно на белом, чёрное на чёрном. [selected] — толще и
+/// цветом выделения.
 class GlassSwatch extends StatelessWidget {
   const GlassSwatch({
     super.key,
@@ -554,20 +564,31 @@ class GlassSwatch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = GlassScope.paletteOf(context);
+    const line = 1.0;
+    final inner = selected ? radius : math.max(0.0, radius - line);
+    final body = GlassRim(
+      radius: inner,
+      color: selected ? p.accent : const Color(0x80FFFFFF),
+      width: selected ? 2.2 : 1.2,
+      glint: 1.4,
+      dark: p.isDark,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(inner),
+        child: child,
+      ),
+    );
     return SizedBox(
       width: width,
       height: height,
-      child: GlassRim(
-        radius: radius,
-        color: selected ? p.accent : p.text.withValues(alpha: 0.35),
-        width: selected ? 2.2 : 1.2,
-        glint: 1.4,
-        dark: p.isDark,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(radius),
-          child: child,
-        ),
-      ),
+      child: selected
+          ? body
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
+                border: Border.all(color: const Color(0x73000000)),
+              ),
+              child: Padding(padding: const EdgeInsets.all(line), child: body),
+            ),
     );
   }
 }
