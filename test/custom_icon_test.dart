@@ -1,3 +1,4 @@
+// ignore_for_file: invalid_use_of_protected_member
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glass_ui/glass_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +16,15 @@ class _Mark extends StatelessWidget {
 }
 
 Widget _mark(double size, Color color) => _Mark(size);
+
+class _Count extends CustomPainter {
+  _Count(this.onPaint);
+  final VoidCallback onPaint;
+  @override
+  void paint(Canvas canvas, Size size) => onPaint();
+  @override
+  bool shouldRepaint(_Count old) => false;
+}
 
 void main() {
   testWidgets('a button, a segment and a menu row draw the app icon', (
@@ -74,10 +84,12 @@ void main() {
         ),
       ),
     );
+    bool filtered() =>
+        t.renderObject(find.byType(LiquidSurface)).alwaysNeedsCompositing;
     await t.pumpWidget(button(null));
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(filtered(), isTrue);
     await t.pumpWidget(button(false));
-    expect(find.byType(BackdropFilter), findsNothing);
+    expect(filtered(), isFalse);
   });
 
   testWidgets('a wide active button keeps its size with activeScale: 1', (
@@ -98,9 +110,49 @@ void main() {
           ),
         ),
       );
-      final face = find.byType(GlassRim);
+      final face = find.byType(LiquidSurface);
       expect(t.getRect(face).width, moreOrLessEquals(width, epsilon: 0.1));
     }
+  });
+
+  testWidgets('the rim of a card moves without repainting what it covers', (
+    t,
+  ) async {
+    var under = 0, inside = 0;
+    await t.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(GlassPalette.dark),
+        home: MagneticPointerHost(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: CustomPaint(painter: _Count(() => under++)),
+              ),
+              Center(
+                child: SizedBox(
+                  width: 200,
+                  height: 100,
+                  child: GlassCard(
+                    rim: true,
+                    child: CustomPaint(painter: _Count(() => inside++)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await t.pumpAndSettle();
+    under = inside = 0;
+    final tilt = GlassLight.instance.tilt..value = 1;
+    addTearDown(() => tilt.value = 0);
+    expect(t.binding.hasScheduledFrame, isTrue);
+    await t.pump();
+    expect((under, inside), (0, 0));
   });
 
   testWidgets('a passthrough card stretches its content', (t) async {

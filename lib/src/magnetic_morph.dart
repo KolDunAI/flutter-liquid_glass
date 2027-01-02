@@ -4,6 +4,9 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, Ticker;
 import 'package:material_ui/material_ui.dart';
 
+import 'glass_light.dart';
+import 'glass_tuning.dart';
+
 /// Глобальное магнитное состояние указателя: одна точка на всё приложение.
 ///
 /// Оптимизация по замыслу: вместо тикера и стейта в КАЖДОМ элементе —
@@ -183,16 +186,21 @@ class MagneticPointer {
     if (dt <= 0) dt = 0.016;
     dt = dt.clamp(0.001, 0.05);
 
-    // Два подшага: устойчивее при низком FPS и резком dt после паузы.
-    for (var i = 0; i < 2; i++) {
-      final h = dt / 2;
+    final speed = GlassParam.magnetSpeed.value;
+    final stiff = speed * speed;
+
+    // Подшаги: устойчивее при низком FPS и резком dt после паузы.
+    for (var i = 0; i < 4; i++) {
+      final h = dt / 4;
       // Точка: k=240, ζ=0.9 → c≈27.9 (почти без перелёта через цель).
-      final ap = (targetPoint - point) * 240.0 - _pointVel * 27.9;
+      final ap =
+          (targetPoint - point) * 240.0 * stiff - _pointVel * 27.9 * speed;
       _pointVel += ap * h;
       point += _pointVel * h;
       // Количество: k=210, ζ=0.85 → c≈24.6 (без желейного перелёта:
       // обратный ход amount в минус давал второе мигание при снятии).
-      final aa = (_targetAmount - amount) * 210.0 - _amountVel * 24.6;
+      final aa =
+          (_targetAmount - amount) * 210.0 * stiff - _amountVel * 24.6 * speed;
       _amountVel += aa * h;
       amount += _amountVel * h;
     }
@@ -242,6 +250,7 @@ class _MagneticPointerHostState extends State<MagneticPointerHost> {
     // Глобальный тикер обязан умереть вместе с хостом: иначе висит
     // «animation still running» при размонтировании (тесты, смена рута).
     MagneticPointer.instance.reset();
+    GlassLight.instance.glow.reset();
     super.dispose();
   }
 
@@ -397,7 +406,8 @@ class _MagneticMorphState extends State<MagneticMorph> {
 
         // Без отрицательного перелёта: обратный ход в минус вызывал
         // второе мигание масштаба при снятии выделения.
-        final amount = (mp.amount * gate * _w).clamp(0.0, 1.15);
+        final amount =
+            (mp.amount * gate * _w).clamp(0.0, 1.15) * GlassParam.magnet.value;
         if (amount.abs() < 0.003) return identity();
 
         // Сдвиг к указателю: пропорционален расстоянию от центра

@@ -7,6 +7,8 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'glass.dart' show GlassScope;
+import 'glass_tuning.dart';
+import 'liquid_glass.dart';
 import 'palette.dart';
 
 /// Адаптивный цвет надписей на стекле: над светлым местом фона текст и
@@ -218,14 +220,27 @@ class _RenderPaintBoundary extends RenderRepaintBoundary {
 /// Стекло, на котором лежат надписи: его заливка тоже влияет на контраст.
 /// Ставит [GlassCard].
 class GlassSurface extends InheritedWidget {
-  const GlassSurface({super.key, required this.fill, required super.child});
+  const GlassSurface({
+    super.key,
+    required this.fill,
+    this.dark,
+    required super.child,
+  });
   final Color fill;
 
+  /// Линза под этим стеклом приглушает светлое (true) или осветляет тёмное
+  /// (false); null — линзы нет.
+  final bool? dark;
+
   static Color? fillOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<GlassSurface>()?.fill;
+      of(context)?.fill;
+
+  static GlassSurface? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<GlassSurface>();
 
   @override
-  bool updateShouldNotify(GlassSurface old) => old.fill != fill;
+  bool updateShouldNotify(GlassSurface old) =>
+      old.fill != fill || old.dark != dark;
 }
 
 /// Даёт [builder] палитру, которая читается на том, что сейчас под этим
@@ -280,6 +295,7 @@ class _AdaptiveInkState extends State<AdaptiveInk>
   bool? _dark;
   bool _queued = false;
   Color? _surface;
+  bool? _surfaceDark;
   GlassPalette? _palette;
   ScrollPosition? _scroll;
 
@@ -292,7 +308,9 @@ class _AdaptiveInkState extends State<AdaptiveInk>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _surface = GlassSurface.fillOf(context);
+    final on = GlassSurface.of(context);
+    _surface = on?.fill;
+    _surfaceDark = on?.dark;
     final p = GlassScope.paletteOf(context);
     if (_palette?.isDark != p.isDark) {
       // сменилась тема: «свои» чернила другие, решаем заново
@@ -346,6 +364,12 @@ class _AdaptiveInkState extends State<AdaptiveInk>
       return;
     }
     var v = math.pow(under.clamp(0.0, 1.0), 1 / 2.2).toDouble();
+    if (_surfaceDark != null && LiquidGlassShader.canRun) {
+      // то же, что делает с фоном линза панели
+      v = _surfaceDark!
+          ? v * (1 - GlassParam.toneDark.value * v)
+          : v + (1 - v) * (1 - v) * GlassParam.toneLight.value;
+    }
     for (final fill in [surface, widget.fill]) {
       if (fill == null) continue;
       final f = math.pow(fill.computeLuminance(), 1 / 2.2).toDouble();

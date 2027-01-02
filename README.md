@@ -50,20 +50,37 @@ MaterialApp(theme: buildTheme(myPalette), ...)
 `iconBuilder: (size, color) => ...` у `GlassButton`, `GlassSegmented` и
 `GlassMenuItem` (там же `checkIcon`). Размер и цвет выбирает стекло.
 
+## Настройка стекла на ходу
+
+`GlassTuningHost` в `MaterialApp.builder` (внутри `MagneticPointerHost`)
+показывает поверх приложения панель с ползунками: линза, прозрачность, блики,
+свечение от касания, тени, движение, слияние с краем. Открыть:
+`GlassTuningHost.open.value = true`. «Скопировать всё» кладёт в буфер текст со
+всеми значениями, «Вставить» читает его обратно. Сохранять между запусками —
+дело приложения: `GlassTuning.instance` сообщает об изменениях,
+`toText(changedOnly: true)` и `load(text)`.
+
+Понравившиеся значения перенести в `initial` у `GlassParam`
+(`src/glass_tuning.dart`): тогда они станут обычными для всех приложений.
+
 ## Что внутри
 
 | Файл | Что |
 |---|---|
 | `src/palette.dart` | `GlassPalette` (роли light/dark + overlay), `Dims`, `Motion`, `WidthClass`, `SemanticColors`, моноширинные шрифты |
 | `src/app_theme.dart` | `buildTheme(palette)`, зерно матового стекла |
-| `src/glass_rim.dart` | `GlassRim` (кромка кнопок и карточек с переливом, шейдер `glass_rim.frag`; `panel: true` для больших поверхностей), `GlassLight` (общий свет; `GlassLight.instance.enableTilt()` в `main` — блики от наклона телефона) |
+| `src/liquid_surface.dart` + `shaders/liquid_glass.frag` (линза) и `shaders/glass_material.frag` (материал) | `LiquidSurface`: одно стекло, из которого сделано всё остальное. Линза искажает фон у кромки, материал рисует заливку, объём, два блика, свечение от касания, тень и ореол. `GlassMaterial` задаёт вид (кнопка, цветное, карточка, диалог, прозрачное). `LensGroup` — общий снимок фона для соседних кнопок |
+| `src/glass_rim.dart` | `GlassRim`: только кромка с бликами поверх непрозрачного содержимого (миниатюра, образец цвета) |
+| `src/glass_light.dart` | `GlassLight`: общий свет. Блики стоят на месте и чуть поворачиваются от наклона телефона (`GlassLight.instance.enableTilt()` в `main`), палец их не двигает: касание зажигает стекло изнутри (`GlassGlow`) |
 | `src/glass.dart` | `GlassScope`, `GlassCard`, `GlassButton`, `GlassSegmented`, `GlassBackground` (aurora), `GlassBackdrop`, `StaggerIn`, `PanelLabel` |
 | `src/glass_dialog.dart` | `GlassDialog`, `showGlassMenu` |
-| `src/liquid_glass.dart` + `shaders/liquid_glass.frag` | `LiquidGlassBackdrop`: рефракция кромки + хроматическая кайма + спекулярный ободок шейдером, движковый блюр поверх; только Impeller, на Skia — обычный blur |
-| `src/edge_melt.dart` | `EdgeMelt`: блок горизонтального `ListView` не обрезается краем — сужается до кружка со значком (`GlassButton` с `labelOverflow: TextOverflow.fade`), затем каплей перетекает в стенку вслед за прокруткой |
+| `src/liquid_glass.dart` | `LiquidGlassBackdrop`: линза отдельно от материала, загрузка шейдера; на Skia вместо линзы обычное размытие |
+| `src/edge_melt.dart` | `GlassScrollRow` (готовый ряд с горизонтальной прокруткой) и `EdgeMelt` (один блок в своём списке): блок упирается видимым краем в стенку с зазором, потом сжимается подпись, а когда остался кружок со значком, меняется форма и стекло каплей перетекает в стенку |
 | `src/adaptive_ink.dart` | `AdaptiveBackdrop` (обернуть фон/холст под стеклом), `AdaptiveInk`: как в iOS, `GlassButton` над светлым фоном целиком светлая с тёмным текстом, над тёмным — наоборот (у `GlassSegmented` меняется текст), переход плавный; карточки и меню остаются в цвете темы; без `AdaptiveBackdrop` — цвета палитры |
 | `src/magnetic_morph.dart` | `MagneticPointer` (один тикер на приложение) + `MagneticPointerHost` + `MagneticMorph`: кнопка притягивается к курсору/пальцу/стилусу сдвигом и лёгким масштабом (форма не деформируется) |
-| `src/glass_slider.dart` | `GlassSlider`: стеклянный трек и шарик-ползунок, прилипает к указателю |
+| `src/glass_slider.dart` | `GlassSlider`: стеклянная дорожка и стеклянный круг, сквозь который видны дорожка и фон; прилипает к указателю |
+| `src/glass_controls.dart` | `GlassTile` (стекло, на которое нажимают), `GlassTextButton`, `GlassSwitch`, `GlassCheckbox`, `GlassChip`, `GlassTextField`, `GlassField`, `GlassDropdown`, `GlassSwatch`, `GlassProgress`, `glassSnackBar` |
+| `src/glass_tuning.dart`, `src/glass_tuning_panel.dart` | `GlassTuning`: все числа вида и движения стекла; `GlassTuningHost`/`GlassTuningPanel`: панель с ползунками |
 | `src/magnetic_dock.dart` | `DockItem`, `HitOnly`, `MagneticDock` (вертикальный стеклянный док: кнопки растягиваются к указателю, подписи появляются при ширине, groups, footer, прохождение касаний через пустую область к холсту), `RadialVariants` (подтипы инструмента дугой на ховер 450 мс / долгий тап, закрытие тапом снаружи) |
 | `src/edge_interaction.dart` | `EdgeStableScope`: отслеживание стабильного состояния прокрутки (палец отпущен + скролл осел, таймер 140 мс) |
 | `src/edge_stable.dart` | `GlassEdgeScroll` + `EdgeMergeClip`: прокручиваемый контейнер с=edge-merge — обрезанные у границ элементы сжимаются/гаснут, оставшиеся растут на освободившееся место, snap к чистому положению после отпускания, поэтом/union-регионы вложенных блоков |
@@ -104,6 +121,12 @@ Path-зависимость — живая ссылка на исходники:
 
 - Цвета виджеты не держат — только роли `GlassPalette` (`GlassScope.paletteOf`).
   Свою тему можно собрать из тех же ролей (`GlassPalette(...)` конструктор публичный).
+- Фон под `LiquidSurface` снимается один раз на группу соседей. Нарисованное
+  между снимком и стеклом линза не видит; дорожку под кругом слайдера передаёт
+  `underlay`. После двух новых снимков Impeller затирает общий, поэтому панель
+  внутри `LensGroup` должна идти последней.
+- Не склеивать линзу и размытие в `ImageFilter.compose`: Impeller обрабатывает
+  тогда всё окно для каждого элемента, кадр дольше раз в десять.
 - Liquid-glass рефракция работает на Impeller (Android/iOS/macOS и новые
   десктопы); на Skia-подложках автоматически включается прежний frosted blur —
   интерфейс не ломается ни на одной платформе.

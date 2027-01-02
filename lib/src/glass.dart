@@ -7,9 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'adaptive_ink.dart';
-import 'glass_rim.dart';
+import 'glass_tuning.dart';
 import 'palette.dart';
 import 'liquid_glass.dart';
+import 'liquid_surface.dart';
 import 'magnetic_morph.dart';
 import 'shape_icons.dart';
 
@@ -90,7 +91,12 @@ class GlassBackdrop extends StatelessWidget {
           br.bottomLeft == tl &&
           br.bottomRight == tl;
       if (uniform) {
-        return LiquidGlassBackdrop(radius: tl.x, blur: sigma, child: child);
+        return LiquidGlassBackdrop(
+          radius: tl.x,
+          blur: sigma,
+          dark: GlassScope.paletteOf(context).isDark,
+          child: child,
+        );
       }
     }
     final filter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
@@ -118,10 +124,12 @@ class GlassCard extends StatelessWidget {
     this.radius = Dims.cardRadius,
     this.padding = const EdgeInsets.all(16),
     this.solid = false,
+    this.clear = false,
     this.glow = false,
     this.tint,
     this.blur = true,
     this.fit = StackFit.loose,
+    this.rim = false,
   });
 
   final Widget child;
@@ -130,6 +138,10 @@ class GlassCard extends StatelessWidget {
 
   /// «Solid»-стекло 90 % для диалогов и шторок операций.
   final bool solid;
+
+  /// Прозрачное стекло для панелей поверх изображения: оно просвечивает
+  /// сквозь слабую заливку и лёгкое размытие. Важнее [solid].
+  final bool clear;
   final bool glow;
   final Color? tint;
   final bool blur;
@@ -138,23 +150,26 @@ class GlassCard extends StatelessWidget {
   /// обычного контейнера: заданная снаружи ширина растягивает содержимое.
   final StackFit fit;
 
+  /// Больше ничего не меняет: блики по кромке есть у всех карточек.
+  final bool rim;
+
   @override
   Widget build(BuildContext context) {
     final p = GlassScope.paletteOf(context);
     final light = GlassScope.lightOf(context);
-    final br = BorderRadius.circular(radius);
-    final fill = tint != null
-        ? Color.alphaBlend(
-            tint!.withValues(alpha: 0.10),
-            solid ? p.solidFill : p.glassFill,
-          )
+    final material = clear
+        ? GlassMaterial.clear
         : solid
-        ? p.solidFill
-        : p.glassFill;
+        ? GlassMaterial.dialog
+        : GlassMaterial.card;
+    final base = solid || clear ? p.solidFill : p.glassFill;
+    final color = tint != null
+        ? Color.alphaBlend(tint!.withValues(alpha: 0.10), base)
+        : base;
 
     if (light) {
       final backed = Color.alphaBlend(
-        fill,
+        color,
         p.backgroundBottom.withValues(alpha: 0.85),
       );
       // Лёгкий режим: сплошная тонированная подложка ≈ 85 %, без размытия,
@@ -162,7 +177,7 @@ class GlassCard extends StatelessWidget {
       return Container(
         decoration: BoxDecoration(
           color: backed,
-          borderRadius: br,
+          borderRadius: BorderRadius.circular(radius),
           border: Border.all(
             color: tint?.withValues(alpha: 0.55) ?? p.glassBorder,
           ),
@@ -172,99 +187,44 @@ class GlassCard extends StatelessWidget {
       );
     }
 
-    // Заливка и содержимое — РАЗДЕЛЬНО: клип по скруглённому контуру
-    // карточки применяется только к заливке с блюром подложки, а
-    // содержимое поверх НЕ клипится. Иначе увеличенная притяжением
-    // кнопка у края карточки обрезалась бы по границе контейнера;
-    // теперь она может ненадолго выйти за край и парить над ним.
-    final rimWidth = tint != null ? 1.4 : 1.0;
-    final fillLayer = GlassRim(
-      panel: true,
+    // Содержимое НЕ клипится рамкой карточки: увеличенная притяжением
+    // кнопка у края выходит поверх контейнера и не срезается его границами.
+    return LiquidSurface(
       radius: radius,
-      width: rimWidth,
-      color: tint?.withValues(alpha: 0.55) ?? p.glassBorder,
-      // На светлом стекле белый блик виден рядом со слабой тенью.
-      unlit: tint == null && !p.isDark ? p.text.withValues(alpha: 0.16) : null,
-      glint: p.isDark ? 0.75 : 1,
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: br,
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color.alphaBlend(p.glassHighlight, fill), fill, fill],
-          ),
-          border: Border.all(color: Colors.transparent, width: rimWidth),
-        ),
-        foregroundDecoration: BoxDecoration(
-          borderRadius: br,
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: const [0, 0.06, 0.9, 1],
-            colors: [
-              Colors.white.withValues(alpha: p.isDark ? 0.07 : 0.45),
-              Colors.transparent,
-              Colors.transparent,
-              Colors.black.withValues(alpha: p.isDark ? 0.14 : 0.05),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    // Мутное стекло: подложка под карточкой размывается (σ22 обычная,
-    // σ18 solid, σ16 у overlay-панелей поверх холста). Зерно сюда больше
-    // не кладём — раньше оно давало «шершавую текстуру» поверх холста.
-    // Содержимое НЕ клипится рамкой карточки (Clip.none): увеличенная
-    // притяжением кнопка у края выходит поверх контейнера и не срезается
-    // его границами. Клипится только слой заливки (внутри GlassBackdrop).
-    Widget body = Stack(
-      clipBehavior: Clip.none,
-      fit: fit,
-      children: [
-        Positioned.fill(
-          child: GlassBackdrop(
-            borderRadius: br,
-            sigma: solid
-                ? Dims.blurSolid
-                : p.isOverlay
-                ? Dims.blurOverlay
-                : Dims.blurCard,
-            enabled: blur,
-            liquid: !solid,
-            child: fillLayer,
-          ),
-        ),
-        Padding(
-          padding: padding,
-          child: RepaintBoundary(
-            child: GlassSurface(fill: fill, child: child),
-          ),
-        ),
-      ],
-    );
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: br,
-        boxShadow: [
-          BoxShadow(
-            color: p.shadow,
-            blurRadius: 24,
-            offset: const Offset(0, 6),
-          ),
-          if (glow)
-            BoxShadow(
-              color: p.glow.withValues(alpha: p.isDark ? 0.35 : 0.22),
-              blurRadius: 28,
+      color: color,
+      material: material,
+      dark: p.isDark,
+      // цветная рамка что-то значит (ошибка, выбор)
+      rim: tint?.withValues(alpha: 0.55),
+      rimWidth: tint != null ? 1.4 : null,
+      shadow: p.shadow,
+      shadowBlur: 24,
+      shadowOffset: 6,
+      halo: glow ? p.glow.withValues(alpha: 1) : null,
+      haloBlur: 28,
+      lens: blur,
+      child: Stack(
+        clipBehavior: Clip.none,
+        fit: fit,
+        children: [
+          Padding(
+            padding: padding,
+            child: RepaintBoundary(
+              child: GlassSurface(
+                fill: material.fill(color, dark: p.isDark),
+                dark: blur ? p.isDark : null,
+                child: child,
+              ),
             ),
+          ),
         ],
       ),
-      child: body,
     );
   }
 }
+
+/// Красный разрушительного действия.
+const kGlassDanger = Color(0xFFB3261E);
 
 /// Стеклянная кнопка: круглая (только иконка) или капсула (иконка + подпись).
 /// Фокус, hover, глянец, подсказка, семантика (гайд 3.2, 6.1, 6.2).
@@ -296,15 +256,15 @@ class GlassButton extends StatefulWidget {
     this.pinnable = false,
     this.labelOverflow = TextOverflow.ellipsis,
     this.blur,
-    this.activeScale = kGlassPressedScale,
+    this.activeScale,
   }) : assert(
          icon != null || iconBuilder != null || shape != null || glyph != null,
          'Кнопке нужен значок',
        );
 
-  /// Размер выбранной кнопки. Широкой капсуле в тесном ряду ставят 1:
+  /// Размер выбранной кнопки; null — [GlassParam.pressScale]. Широкой капсуле в тесном ряду ставят 1:
   /// прибавка в 10 % ширины накрыла бы соседей.
-  final double activeScale;
+  final double? activeScale;
 
   /// Размывать ли фон под кнопкой. null — по обычному правилу: [bare] или
   /// палитра поверх холста. Кнопке на уже размытой карточке передают false.
@@ -377,7 +337,7 @@ class GlassButton extends StatefulWidget {
 /// Единый масштаб нажатия/активации: активированный элемент (активный
 /// или нажатый) увеличивается до «нажимного» размера — один масштаб для
 /// кнопок инструментов и сегментов-вкладок.
-const double kGlassPressedScale = 1.10;
+double get kGlassPressedScale => GlassParam.pressScale.value;
 
 /// Проксимити-нажатие (активация, когда палец рядом с элементом, но не на
 /// нём). Выключено: кнопка нажимается только касанием её видимой формы.
@@ -555,28 +515,40 @@ class _GlassButtonState extends State<GlassButton>
           painter: ShapeIconPainter(widget.shape!, fg),
         );
 
-  static const dangerFill = Color(0xFFB3261E);
+  static const dangerFill = kGlassDanger;
   static const dangerBorder = Color(0xFFE5534B);
 
   @override
   Widget build(BuildContext context) {
     final p = GlassScope.paletteOf(context);
-    // сплошная цветная кнопка от фона не зависит и не переключается
-    if (widget.active ||
-        widget.primary ||
-        (_enabled && (widget.danger || widget.glow))) {
-      return AdaptiveInk(builder: (context, _) => _buildButton(context, p));
+    final light = GlassScope.lightOf(context);
+    // Цветное стекло тоже просвечивает, поэтому и на нём подпись темнеет
+    // над светлым местом.
+    final Color fill;
+    if (light) {
+      fill = Color.alphaBlend(_colors(p).$1, _lightBacking(p));
+    } else {
+      final (color, material, opacity) = _colors(p);
+      final own = material.fill(color, dark: p.isDark);
+      fill = own.withValues(alpha: own.a * opacity);
     }
-    // голая иконка лежит прямо на карточке, у остальных своя заливка; в
-    // лёгком режиме она почти непрозрачная
-    final bareIcon = widget.flat && widget.label == null;
-    return AdaptiveInk(
-      fill: bareIcon
-          ? null
-          : GlassScope.lightOf(context)
-          ? Color.alphaBlend(p.glassFill, _lightBacking(p))
-          : p.glassFill,
-      builder: _buildButton,
+    return AdaptiveInk(fill: fill, builder: _buildButton);
+  }
+
+  /// Цвет стекла, его материал и сила.
+  (Color, GlassMaterial, double) _colors(GlassPalette p) {
+    final on = widget.active || widget.primary;
+    if (_enabled && widget.danger) return (dangerFill, GlassMaterial.danger, 1);
+    if (_enabled && widget.glow) return (p.activeFill, GlassMaterial.tinted, 1);
+    if (widget.tint != null) {
+      return (widget.tint!, GlassMaterial.tinted, on ? 1 : 0.4);
+    }
+    if (on) return (p.activeFill, GlassMaterial.tinted, 1);
+    return (
+      p.glassFill,
+      GlassMaterial.button,
+      // плоская кнопка лежит на панели: её стекло тоньше
+      (widget.flat && widget.label == null ? 0.5 : 1.0) * (_enabled ? 1 : 0.6),
     );
   }
 
@@ -593,42 +565,18 @@ class _GlassButtonState extends State<GlassButton>
     final iconSize = widget.small ? 18.0 : 20.0;
     final flatIcon = widget.flat && widget.label == null;
 
-    Color fill;
-    Color border;
-    if (tint != null) {
-      fill = tint.withValues(alpha: on ? 0.20 : 0.07);
-      border = tint.withValues(alpha: on ? 0.8 : 0.32);
-      if (p.isOverlay) fill = Color.alphaBlend(fill, p.glassFill);
-    } else if (on) {
-      // Активное состояние — сплошной насыщенный синий (Liquid Glass),
-      // глянец сверху уже даёт объём; анимируется AnimatedContainer.
-      fill = p.activeFill;
-      border = p.activeFill;
-    } else {
-      fill = p.isDark || p.isOverlay
-          ? p.glassFill
-          : p.glassFill.withValues(alpha: 0.8);
-      border = p.glassBorder;
-    }
-    if (light && !(on && tint == null)) {
-      // Сплошной activeBlue в лёгком режиме не размываем подложкой:
-      // иначе белый глиф окажется на бледном фоне.
-      fill = Color.alphaBlend(fill, _lightBacking(p));
-    }
     final hot = (_hover || _focus) && _enabled;
-    if (widget.danger && _enabled) {
-      fill = hot ? Color.lerp(dangerFill, Colors.white, 0.08)! : dangerFill;
-      border = dangerBorder;
-    } else if (widget.glow && _enabled) {
-      fill = hot ? Color.lerp(p.activeFill, Colors.white, 0.12)! : p.activeFill;
-      border = Color.lerp(p.activeFill, Colors.white, hot ? 0.6 : 0.35)!;
-    }
-    if (flatIcon && !widget.danger && !widget.glow) {
-      // Без круглой подложки: прозрачно в покое, плитка при hover/active.
-      fill = on
-          ? p.activeFill
-          : (hot ? p.glassFill.withValues(alpha: 0.65) : Colors.transparent);
-      border = Colors.transparent;
+    var (color, material, strength) = _colors(p);
+    if (light) {
+      color = Color.alphaBlend(color, _lightBacking(p));
+      material = GlassMaterial.raw;
+      strength = 1;
+    } else if (hot) {
+      // наведение: стекло плотнее и чуть светлее
+      strength *= 1.35;
+      if (material != GlassMaterial.button) {
+        color = Color.lerp(color, Colors.white, 0.1)!;
+      }
     }
 
     final lightInk = p.text.computeLuminance() > 0.5;
@@ -641,26 +589,12 @@ class _GlassButtonState extends State<GlassButton>
         lightInk ? Colors.white : Colors.black,
         lightInk ? 0.5 : 0.3,
       )!;
-    } else if (widget.danger || widget.glow || on) {
-      fg = Colors.white;
     } else {
       fg = p.text;
     }
 
-    // глянец: только от активного состояния. Hover/_down множители
-    // давали двойной импульс при отпускании (down→up→active), из-за
-    // чего снятие выделения мигало дважды; обратная связь нажатия —
-    // морф-масштаб и заливка, а не глянец.
-    var gloss = p.isDark ? 0.10 : 0.45;
-    if (on) gloss *= p.isDark ? 2.4 : 1.5;
-    gloss = gloss.clamp(0, 0.9);
-    final glossColor = tint != null && on
-        ? Color.lerp(Colors.white, tint, 0.25)!
-        : Colors.white;
-
     final hasLabel = widget.label != null;
     final radius = hasLabel ? 40.0 : (flatIcon ? 14.0 : size / 2);
-    final br = BorderRadius.circular(radius);
 
     Widget content = hasLabel
         ? Row(
@@ -718,131 +652,42 @@ class _GlassButtonState extends State<GlassButton>
     }
 
     final Duration d = Motion.of(context, Motion.micro, light: light);
-    // Тень — отдельным слоем снаружи: GlassBackdrop обрежет всё внутри
-    // себя по радиусу кнопки, а тень обязана выходить за контур.
-    //
-    // Список теней ВСЕГДА одной длины, а гаснет только АЛЬФА цвета:
-    // при lerp списка `BoxShadow.scale` сохраняет альфу, и тень
-    // схлопывалась в один кадр (видимое «мигание» свечения при снятии
-    // активного состояния). С постоянной длиной альфа ler-ится плавно.
-    Color s0Color;
-    double s0Alpha;
-    double s0Blur;
-    double s0Spread;
-    Offset s0Offset = Offset.zero;
-    double s1Alpha = 0;
-    if (widget.glow && _enabled) {
-      s0Color = p.activeFill;
-      s0Alpha = hot ? 0.85 : 0.55;
-      s0Blur = hot ? 26 : 14;
-      s0Spread = hot ? 3 : 0.5;
-      s1Alpha = hot ? 0.4 : 0;
-    } else if (widget.danger && _enabled) {
-      s0Color = dangerBorder;
-      s0Alpha = hot ? 0.45 : 0;
-      s0Blur = 12;
-      s0Spread = 0;
-    } else {
-      s0Color = tint ?? p.activeFill;
-      s0Alpha = on && !light ? (tint != null ? 0.3 : 0.55) : 0;
-      s0Blur = 16;
-      s0Spread = 1;
-      s0Offset = on && !light && !p.isDark ? const Offset(0, 3) : Offset.zero;
-    }
-    final shadows = <BoxShadow>[
-      BoxShadow(
-        color: s0Color.withValues(alpha: s0Alpha),
-        blurRadius: s0Blur,
-        spreadRadius: s0Spread,
-        offset: s0Offset,
-      ),
-      BoxShadow(
-        color: p.activeFill.withValues(alpha: s1Alpha),
-        blurRadius: 44,
-        spreadRadius: 6,
-      ),
-    ];
-    final rimWidth = tint != null && on ? 1.3 : 1.0;
+    // Ореол есть всегда, меняется только его прозрачность: так он гаснет
+    // плавно, без мигания при снятии выделения.
+    final (
+      Color haloColor,
+      double haloAlpha,
+      double haloBlur,
+    ) = _enabled && widget.glow
+        ? (p.activeFill, hot ? 1.0 : 0.75, 20.0)
+        : _enabled && widget.danger
+        ? (dangerBorder, hot ? 0.8 : 0.0, 14.0)
+        : (tint ?? p.activeFill, on && !light ? 1.0 : 0.0, 16.0);
     // размер — без анимации (твин между «по содержимому» и фиксированной
-    // шириной даёт бесконечность); анимируются только цвета и свежение
-    Widget face = AnimatedContainer(
+    // шириной даёт бесконечность); анимируются только цвета
+    Widget face = LiquidSurface(
       duration: d,
-      curve: Curves.easeOut,
-      padding: hasLabel && !squeezes
-          ? const EdgeInsets.symmetric(horizontal: 16)
-          : EdgeInsets.zero,
-      alignment: hasLabel && !widget.expand ? null : Alignment.center,
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: br,
-        // Саму кромку рисует GlassRim ниже; здесь только её место в раскладке.
-        border: Border.all(color: Colors.transparent, width: rimWidth),
+      radius: radius,
+      color: color,
+      material: material,
+      dark: p.isDark,
+      opacity: strength,
+      plain: light,
+      rim: light ? p.glassBorder : null,
+      halo: haloColor.withValues(alpha: haloAlpha),
+      haloBlur: haloBlur,
+      shadow: flatIcon || light ? null : p.shadow,
+      blur: widget.blur == false ? 0 : null,
+      floating: p.isOverlay || widget.bare,
+      child: Container(
+        padding: hasLabel && !squeezes
+            ? const EdgeInsets.symmetric(horizontal: 17)
+            : const EdgeInsets.all(1),
+        alignment: hasLabel && !widget.expand ? null : Alignment.center,
+        child: hasLabel && !widget.expand
+            ? Center(widthFactor: 1, child: content)
+            : content,
       ),
-      foregroundDecoration: (light || flatIcon)
-          ? null
-          : BoxDecoration(
-              borderRadius: br,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: const [0, 0.42, 0.55, 1],
-                colors: [
-                  glossColor.withValues(alpha: gloss),
-                  glossColor.withValues(alpha: gloss * 0.35),
-                  Colors.transparent,
-                  Colors.black.withValues(alpha: p.isDark ? 0.28 : 0.10),
-                ],
-              ),
-            ),
-      child: hasLabel && !widget.expand
-          ? Center(widthFactor: 1, child: content)
-          : content,
-    );
-    // Кромка с переливом; цвет анимируется, как заливка.
-    face = TweenAnimationBuilder<Color?>(
-      duration: d,
-      curve: Curves.easeOut,
-      tween: ColorTween(end: border),
-      child: face,
-      builder: (context, color, child) => GlassRim(
-        radius: radius,
-        width: rimWidth,
-        color: color ?? border,
-        unlit: border == p.glassBorder && !p.isDark
-            ? p.text.withValues(alpha: 0.16)
-            : null,
-        glint: _enabled ? (p.isDark ? 0.75 : 1) : 0.4,
-        shimmer: !light,
-        child: child!,
-      ),
-    );
-
-    // Мутное стекло под кнопкой — только когда кнопка плавает поверх
-    // контента (bare / overlay, σ16). Внутри карточки фон уже размыт
-    // самой карточкой: вложенный BackdropFilter на каждой кнопке —
-    // лишний GPU-проход на кадр (оптимизация для слабых устройств).
-    // Сплошные danger/glow/active размывать нечего — заливка непрозрачная.
-    final solidOn = on && tint == null;
-    face = GlassBackdrop(
-      borderRadius: br,
-      sigma: p.isOverlay ? Dims.blurOverlay : Dims.blurButton,
-      enabled:
-          !widget.danger &&
-          !widget.glow &&
-          !solidOn &&
-          !flatIcon &&
-          (widget.blur ?? (p.isOverlay || widget.bare)),
-      child: face,
-    );
-    face = AnimatedContainer(
-      duration: d,
-      curve: Curves.easeOut,
-      decoration: BoxDecoration(
-        color: Colors.transparent,
-        borderRadius: br,
-        boxShadow: shadows,
-      ),
-      child: face,
     );
 
     face = SizedBox(
@@ -931,9 +776,10 @@ class _GlassButtonState extends State<GlassButton>
         widthFactor: 1,
         heightFactor: 1,
         child: AnimatedScale(
+          // растянутая кнопка уже занимает всю ширину родителя: расти некуда
           scale: widget.active
-              ? widget.activeScale
-              : widget.pinnable && ppPressed
+              ? widget.activeScale ?? (widget.expand ? 1 : kGlassPressedScale)
+              : widget.pinnable && ppPressed && !widget.expand
               ? kGlassPressedScale
               : 1.0,
           duration: Motion.quick,
@@ -1119,7 +965,17 @@ class _SegmentedSegmentState extends State<_SegmentedSegment>
   void ppActivate() => widget.onSelect();
 
   @override
-  Widget build(BuildContext context) => AdaptiveInk(builder: _buildSegment);
+  Widget build(BuildContext context) {
+    final p = GlassScope.paletteOf(context);
+    final on = widget.selected || ppPressed;
+    return AdaptiveInk(
+      fill: (on ? GlassMaterial.tinted : GlassMaterial.button).fill(
+        on ? p.activeFill : p.glassFill,
+        dark: p.isDark,
+      ),
+      builder: _buildSegment,
+    );
+  }
 
   Widget _buildSegment(BuildContext context, GlassPalette p) {
     final selected = widget.selected;
@@ -1141,10 +997,9 @@ class _SegmentedSegmentState extends State<_SegmentedSegment>
         end: (selected || ppPressed) ? 1 : 0,
       ),
       builder: (context, v, _) {
-        final fg = !enabled
-            ? p.textMuted.withValues(alpha: 0.5)
-            : Color.lerp(p.text, Colors.white, v)!;
-        final fill = Color.lerp(Colors.transparent, p.activeFill, v)!;
+        final fg = !enabled ? p.textMuted.withValues(alpha: 0.5) : p.text;
+        final on = selected || ppPressed;
+        final light = GlassScope.lightOf(context);
         return Semantics(
           button: true,
           selected: selected,
@@ -1166,57 +1021,49 @@ class _SegmentedSegmentState extends State<_SegmentedSegment>
                   scaleBoost: 0.16,
                   // радиус притяжения вкладок меньше, чем у кнопок
                   influence: 24,
-                  child: AnimatedContainer(
-                    duration: Motion.quick,
-                    curve: Curves.easeOut,
-                    constraints: const BoxConstraints(
-                      minHeight: 40,
-                      minWidth: 40,
-                    ),
-                    padding: EdgeInsets.symmetric(
-                      horizontal: widget.showLabel ? 14 : 10,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      // Выбранный включённый сегмент — сплошной синий, как
-                      // тогглы на референсе; целевые значения задаёт твин v
-                      // (без мгновенных переключений), AnimatedContainer
-                      // сглаживает переход.
-                      color: fill,
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: fill),
-                      boxShadow: v > 0.01
-                          ? [
-                              BoxShadow(
-                                color: p.activeFill.withValues(alpha: 0.5 * v),
-                                blurRadius: 16,
-                                spreadRadius: 1,
-                                offset: const Offset(0, 4),
-                              ),
-                            ]
-                          : null,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        widget.iconBuilder?.call(18, fg) ??
-                            Icon(widget.icon, size: 18, color: fg),
-                        if (widget.showLabel) ...[
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              widget.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: fg,
+                  child: LiquidSurface(
+                    radius: 22,
+                    color: on ? p.activeFill : p.glassFill,
+                    material: light
+                        ? GlassMaterial.raw
+                        : on
+                        ? GlassMaterial.tinted
+                        : GlassMaterial.button,
+                    plain: light,
+                    dark: p.isDark,
+                    opacity: on ? 1 : (enabled ? 0.5 : 0.3),
+                    halo: p.activeFill.withValues(alpha: on && enabled ? 1 : 0),
+                    child: Container(
+                      constraints: const BoxConstraints(
+                        minHeight: 40,
+                        minWidth: 40,
+                      ),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: widget.showLabel ? 15 : 11,
+                        vertical: 9,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          widget.iconBuilder?.call(18, fg) ??
+                              Icon(widget.icon, size: 18, color: fg),
+                          if (widget.showLabel) ...[
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                widget.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: fg,
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),

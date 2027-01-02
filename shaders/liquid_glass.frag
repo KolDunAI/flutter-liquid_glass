@@ -1,112 +1,158 @@
 #include <flutter/runtime_effect.glsl>
 
-// Liquid-glass backdrop filter: edge refraction, chromatic rim,
-// saturation boost and a specular rim. Deliberately NO blur taps here:
-// widely spaced manual taps ghost on busy backdrops ("tripling"), so
-// the frosted blur is composed in Dart as a real engine Gaussian blur
-// AFTER this shader (ImageFilter.compose). This pass is 3 samples.
+// The lens of a glass element, for ui.ImageFilter.shader on a backdrop layer
+// (Impeller only). Near its edge the glass is curved like the rim of a drop:
+// what lies behind is pulled from further inside, strongest at the very edge,
+// and turns over there when the strength exceeds the bevel. The middle is
+// flat and only gets the tone.
 //
-// Intended for ui.ImageFilter.shader (Impeller only — see the Dart
-// fallback in liquid_glass.dart). Contract for ImageFilter.shader:
-//   * the FIRST float uniform must be a vec2 (u_size) — the engine
-//     overwrites it with the bound backdrop texture size;
-//   * the FIRST sampler must be the filter input texture.
-// All other floats are addressed by declaration order, samplers excluded:
-//   2: u_radius      corner radius, physical px
-//   3: u_refraction  max inward lens displacement, physical px
-//   4: u_bevel       refraction band width inward from the edge, physical px
-//   5: u_saturation  1.0 = neutral, >1 = boosted (typical 1.35)
-//   6: u_specular    rim highlight strength, 0..1 (typical 0.28)
-//   7..10: u_tint    vec4(r, g, b, a) unpremultiplied, mixed over the result
+// In a backdrop filter FlutterFragCoord is in physical px of the whole window
+// and u_size is the size of the whole backdrop, NOT of the element, so the
+// place of the element comes in u_rect. Outside the shape the result is
+// transparent, which leaves the picture below as it was: the shape needs no
+// clip and its edge is antialiased.
+//
+// u_size and the sampler are set by the engine. Keep shape() equal to
+// glass_material.frag.
 
-uniform vec2 u_size;
+uniform vec2 u_size;    // 0
+uniform vec4 u_rect;    // 2  x, y, w, h
+uniform vec4 u_geo;     // 6  radius, bevel, max displacement, dispersion
+uniform vec4 u_wall;    // 10 container of a melting drop; w = 0: none
+uniform vec2 u_wall_geo;  // 14 its radius, blend
+uniform vec4 u_tone;    // 16 saturation, dim bright places, lift dark, blur
+uniform vec4 u_under;   // 20 fill of the panel below, missing in the backdrop
+uniform vec3 u_under_tone;  // 24 its saturation, dim, lift
+uniform vec4 u_lay;     // 27 something drawn below since the snapshot (the
+                        // track of a slider): x, y, w, h; w = 0: none
+uniform vec2 u_lay_geo;  // 31 its radius, x where its colour changes
+uniform vec4 u_lay_a;   // 33 colour left of that
+uniform vec4 u_lay_b;   // 37 and right of it
 uniform sampler2D u_texture_input;
-uniform float u_radius;
-uniform float u_refraction;
-uniform float u_bevel;
-uniform float u_saturation;
-uniform float u_specular;
-uniform vec4 u_tint;
 
 out vec4 frag_color;
 
-// Signed distance to a rounded rectangle centred at the origin.
-float sd_round_rect(vec2 p, vec2 half_size, float r) {
-  vec2 q = abs(p) - (half_size - vec2(r));
-  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+float round_rect(vec2 p, vec4 rect, float radius, out vec2 n) {
+  vec2 half_size = 0.5 * rect.zw;
+  float r = min(radius, min(half_size.x, half_size.y));
+  vec2 c = p - rect.xy - half_size;
+  vec2 q = abs(c) - (half_size - vec2(r));
+  vec2 g = max(q, 0.0);
+  float len = length(g);
+  n = len > 0.0001 ? g / len
+                   : (q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
+  n *= vec2(c.x < 0.0 ? -1.0 : 1.0, c.y < 0.0 ? -1.0 : 1.0);
+  return len + min(max(q.x, q.y), 0.0) - r;
+}
+
+// Distance to the shape, its outward normal, and how much the wall of the
+// container is the contour here (0..1). Only the ends of the container pull
+// the drop, not its long sides.
+float shape(vec2 p, out vec2 n, out float bare) {
+  float a = round_rect(p, u_rect, u_geo.x, n);
+  bare = 0.0;
+  float k = u_wall_geo.y;
+  if (u_wall.z <= 0.0 || k <= 0.01) return a;
+  vec2 w;
+  float b = -round_rect(p, u_wall, u_wall_geo.x, w);
+  b += k * clamp(1.0 - 1.8 * abs(w.x), 0.0, 1.0);
+  float h = max(k - abs(a - b), 0.0) / k;
+  float wb = a < b ? 0.5 * h : 1.0 - 0.5 * h;
+  vec2 g = mix(n, -w, wb);
+  float gl = length(g);
+  n = g / max(gl, 0.0001);
+  bare = smoothstep(0.5, 0.95, wb);
+  return (min(a, b) - h * h * k * 0.25) / max(gl, 0.35);
+}
+
+// Nothing of the drop shows outside the container.
+bool outside(vec2 p) {
+  if (u_wall.z <= 0.0) return false;
+  vec2 w;
+  return round_rect(p, u_wall, u_wall_geo.x, w) > 0.0;
+}
+
+vec3 toned(vec3 c, vec3 tone) {
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(luma), c, tone.x);
+  c *= 1.0 - tone.y * luma;
+  c += (1.0 - c) * tone.z * (1.0 - luma);
+  return clamp(c, 0.0, 1.0);
+}
+
+// The backdrop at p with what has been drawn over it since the snapshot.
+vec4 backdrop(vec2 p) {
+  vec2 uv = clamp(p, vec2(0.5), u_size - 0.5) / u_size;
+  // Since Flutter 3.47 the backdrop is top-down on every backend; flipping it
+  // there shows the other end of the screen in the glass.
+#if defined(IMPELLER_TARGET_OPENGLES) && !defined(IMPELLER_OPENGLES_UNFLIPPED_DEPRECATED)
+  uv.y = 1.0 - uv.y;
+#endif
+  vec4 c = texture(u_texture_input, uv);
+  float a = max(c.a, 0.0001);
+  c.rgb /= a;
+  if (u_under.a > 0.0) {
+    c.rgb = mix(toned(c.rgb, u_under_tone), u_under.rgb, u_under.a);
+  }
+  if (u_lay.z > 0.0) {
+    vec2 n;
+    float d = round_rect(p, u_lay, u_lay_geo.x, n);
+    vec4 l = mix(u_lay_a, u_lay_b, clamp(p.x - u_lay_geo.y + 0.5, 0.0, 1.0));
+    c.rgb = mix(c.rgb, l.rgb, l.a * clamp(0.5 - d, 0.0, 1.0));
+  }
+  return vec4(c.rgb * a, a);
+}
+
+// What lies behind at p, split by colour along v (the prism of the edge),
+// with a light blur for glass that floats over a sharp picture. Wide blurs
+// are a separate filter: a few taps far apart would show as ghosts.
+vec4 behind(vec2 p, vec2 v) {
+  float r = u_tone.w;
+  vec4 c = backdrop(p);
+  bool split = dot(v, v) > 0.04;
+  if (r < 0.3) {
+    if (split) {
+      c.r = backdrop(p + v).r;
+      c.b = backdrop(p - v).b;
+    }
+    return c;
+  }
+  vec3 sum = c.rgb * 2.0;
+  vec3 total = vec3(2.0);
+  // Opposite taps share a colour, so no channel drifts to one side.
+  for (int i = 0; i < 12; i++) {
+    float a = 0.5235988 * float(i);
+    float ring = mod(float(i), 2.0);
+    vec3 w = vec3(mix(1.2, 0.6, ring));
+    vec2 at = p + vec2(cos(a), sin(a)) * r * (1.0 + 0.9 * ring);
+    if (split) {
+      float k = mod(floor(float(i) * 0.5), 3.0);
+      float s = 1.0 - k;
+      at += v * s;
+      w *= vec3(max(s, 0.0), 1.0 - abs(s), max(-s, 0.0)) * 2.4 + 0.2;
+    }
+    sum += backdrop(at).rgb * w;
+    total += w;
+  }
+  return vec4(sum / total, c.a);
 }
 
 void main() {
   vec2 p = FlutterFragCoord().xy;
-  vec2 size = u_size;
-  vec2 half_size = 0.5 * size;
-  float r = min(u_radius, 0.5 * min(size.x, size.y));
-  float bevel = max(u_bevel, 1.0);
+  vec2 n;
+  float bare;
+  float d = shape(p, n, bare);
+  float mask = clamp(0.5 - d, 0.0, 1.0);
+  // One exit from main(), see glass_material.frag.
+  frag_color = vec4(0.0);
+  if (mask > 0.0 && !outside(p)) {
+    float h = clamp(1.0 + d / max(u_geo.y, 1.0), 0.0, 1.0);
+    float bend = 1.0 - sqrt(max(1.0 - h * h, 0.0));
+    float shift = u_geo.z * bend;
 
-  float d = sd_round_rect(p - half_size, half_size, r);
-  float edge_dist = -d;  // >0 inside, 0 at the border
-
-  // Outward normal from the SDF gradient (correct on straight edges
-  // and corners); zero at the exact centre, where profile is 0 anyway.
-  float e = 1.0;
-  vec2 pc = p - half_size;
-  vec2 grad = vec2(
-    sd_round_rect(pc + vec2(e, 0.0), half_size, r) -
-        sd_round_rect(pc - vec2(e, 0.0), half_size, r),
-    sd_round_rect(pc + vec2(0.0, e), half_size, r) -
-        sd_round_rect(pc - vec2(0.0, e), half_size, r));
-  vec2 n = grad / max(length(grad), 0.0001);
-
-  // Refraction as an inward lens bulge: displacement is 0 at the rim
-  // (continuous with the unfiltered backdrop outside — no seam, no
-  // clamped-edge streaks duplicating the border), peaks mid-band and
-  // fades to 0 at bevel px inside. Sampling goes INWARD (-n), so the
-  // sample position never leaves the element rect.
-  float t = clamp(edge_dist / bevel, 0.0, 1.0);
-  float lens = sin(3.14159265 * t);
-  vec2 sp = p - n * (lens * u_refraction);
-
-  // Since Flutter 3.47 the backdrop texture is top-down on every backend;
-  // flipping it there shows the other end of the screen in the glass.
-  vec2 uv = sp / size;
-#if defined(IMPELLER_TARGET_OPENGLES) && !defined(IMPELLER_OPENGLES_UNFLIPPED_DEPRECATED)
-  uv.y = 1.0 - uv.y;
-#endif
-
-  vec4 col = texture(u_texture_input, uv);
-
-  // Chromatic aberration at the rim only: R/B channels split along the
-  // edge normal, strongest at the border (the prismatic Liquid Glass
-  // fringe). Kept tiny (1.8px) so it never samples far outside.
-  float rim_profile = pow(1.0 - t, 2.0);
-  float ca_amt = rim_profile * 0.85;
-  if (ca_amt > 0.001) {
-    vec2 ca = n * (rim_profile * 1.8) / size;
-#if defined(IMPELLER_TARGET_OPENGLES) && !defined(IMPELLER_OPENGLES_UNFLIPPED_DEPRECATED)
-    ca.y = -ca.y;
-#endif
-    col.r = mix(col.r, texture(u_texture_input, uv + ca).r, ca_amt);
-    col.b = mix(col.b, texture(u_texture_input, uv - ca).b, ca_amt);
+    vec4 col = behind(p - n * shift, n * shift * u_geo.w * bend);
+    float a = max(col.a, 0.0001);
+    vec3 c = col.rgb / a;
+    frag_color = vec4(toned(c, u_tone.xyz) * a, a) * mask;
   }
-
-  // Work unpremultiplied, then re-premultiply on output.
-  float a = max(col.a, 0.0001);
-  vec3 c = col.rgb / a;
-
-  // Saturation boost (liquid glass deepens the backdrop colour).
-  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = mix(vec3(luma), c, u_saturation);
-
-  // Specular rim: light from the top-left, soft shade at the bottom.
-  float rim_t = clamp(edge_dist / (bevel * 0.45), 0.0, 1.0);
-  float rim = pow(1.0 - rim_t, 2.0);
-  float spec = rim * pow(max(dot(n, normalize(vec2(-0.45, -1.0))), 0.0), 1.5);
-  float shade = rim * max(dot(n, normalize(vec2(0.0, 1.0))), 0.0);
-  c += vec3(1.0) * spec * u_specular;
-  c -= shade * u_specular * 0.35;
-
-  c = mix(c, u_tint.rgb, clamp(u_tint.a, 0.0, 1.0));
-  c = clamp(c, 0.0, 1.0);
-
-  frag_color = vec4(c * a, a);
 }

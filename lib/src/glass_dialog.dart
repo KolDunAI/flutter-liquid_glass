@@ -16,6 +16,8 @@ class GlassDialog extends StatelessWidget {
     this.insetPadding,
     this.maxWidth = 460,
     this.scrollable = true,
+    this.rim = false,
+    this.clear = false,
     // совместимость с AlertDialog: игнорируются
     this.backgroundColor,
   });
@@ -30,6 +32,12 @@ class GlassDialog extends StatelessWidget {
   final EdgeInsets? insetPadding;
   final double maxWidth;
   final bool scrollable;
+
+  /// Кромка с бликом, см. [GlassCard.rim].
+  final bool rim;
+
+  /// Прозрачное стекло: сквозь диалог видно то, что он меняет.
+  final bool clear;
   final Color? backgroundColor;
 
   @override
@@ -76,6 +84,7 @@ class GlassDialog extends StatelessWidget {
               // второй фильтр поверх только утяжелял бы картинку.
               child: GlassCard(
                 solid: true,
+                clear: clear,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 child: IconTheme.merge(
                   data: IconThemeData(color: p.text),
@@ -164,6 +173,7 @@ Future<T?> showGlassMenu<T>(
   Offset global,
   List<GlassMenuItem<T>> items, {
   double width = 248,
+  bool rim = false,
 }) {
   final palette = GlassScope.paletteOf(context);
   final light = GlassScope.lightOf(context);

@@ -10,7 +10,9 @@ void main() {
       darkTheme: buildTheme(GlassPalette.dark),
       builder: (context, child) => GlassScope(
         palette: GlassPalette.of(context),
-        child: MagneticPointerHost(child: child ?? const SizedBox.shrink()),
+        child: MagneticPointerHost(
+          child: GlassTuningHost(child: child ?? const SizedBox.shrink()),
+        ),
       ),
       home: const DemoScreen(),
     ),
@@ -81,6 +83,13 @@ class _DemoScreenState extends State<DemoScreen> {
                           label: _on ? 'On' : 'Off',
                           active: _on,
                           onPressed: () => setState(() => _on = !_on),
+                        ),
+                        const SizedBox(width: 8),
+                        GlassButton(
+                          icon: Icons.tune,
+                          tooltip: 'Glass settings',
+                          onPressed: () => GlassTuningHost.open.value =
+                              !GlassTuningHost.open.value,
                         ),
                         const SizedBox(width: 8),
                         GlassButton(
