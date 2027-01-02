@@ -73,7 +73,7 @@ MaterialApp(theme: buildTheme(myPalette), ...)
 | `src/glass_rim.dart` | `GlassRim`: только кромка с бликами поверх непрозрачного содержимого (миниатюра, образец цвета) |
 | `src/glass_light.dart` | `GlassLight`: общий свет. Блики стоят на месте и чуть поворачиваются от наклона телефона (`GlassLight.instance.enableTilt()` в `main`), палец их не двигает: касание зажигает стекло изнутри (`GlassGlow`) |
 | `src/glass.dart` | `GlassScope`, `GlassCard`, `GlassButton`, `GlassSegmented`, `GlassBackground` (aurora), `GlassBackdrop`, `StaggerIn`, `PanelLabel` |
-| `src/glass_dialog.dart` | `GlassDialog`, `showGlassMenu` |
+| `src/glass_dialog.dart` | `GlassDialog` (окно, перетаскивается за заголовок; `draggable: false` — стоит на месте), `showGlassMenu` |
 | `src/liquid_glass.dart` | `LiquidGlassBackdrop`: линза отдельно от материала, загрузка шейдера; на Skia вместо линзы обычное размытие |
 | `src/edge_melt.dart` | `GlassScrollRow` (готовый ряд с горизонтальной прокруткой) и `EdgeMelt` (один блок в своём списке): блок упирается видимым краем в стенку с зазором, потом сжимается подпись, а когда остался кружок со значком, меняется форма и стекло каплей перетекает в стенку |
 | `src/adaptive_ink.dart` | `AdaptiveBackdrop` (обернуть фон/холст под стеклом), `AdaptiveInk`: как в iOS, `GlassButton` над светлым фоном целиком светлая с тёмным текстом, над тёмным — наоборот (у `GlassSegmented` меняется текст), переход плавный; карточки и меню остаются в цвете темы; без `AdaptiveBackdrop` — цвета палитры |

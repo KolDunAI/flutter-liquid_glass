@@ -1,11 +1,20 @@
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/rendering.dart' show SingleChildLayoutDelegate;
 import 'package:material_ui/material_ui.dart';
 
 import 'glass.dart';
+import 'palette.dart';
 
 /// Стеклянный диалог вместо AlertDialog / SimpleDialog: размытая подложка,
 /// «solid»-стекло, заголовок и кнопки закреплены, содержимое прокручивается,
 /// когда не помещается (маленький экран, открытая клавиатура).
-class GlassDialog extends StatelessWidget {
+///
+/// Открывается по центру; за заголовок его можно перетащить, если не
+/// выключить [draggable]. Окно может уйти за левый, правый и нижний край,
+/// но заголовок всегда остаётся под рукой.
+class GlassDialog extends StatefulWidget {
   const GlassDialog({
     super.key,
     this.title,
@@ -18,6 +27,7 @@ class GlassDialog extends StatelessWidget {
     this.scrollable = true,
     this.rim = false,
     this.clear = false,
+    this.draggable = true,
     // совместимость с AlertDialog: игнорируются
     this.backgroundColor,
   });
@@ -38,81 +48,142 @@ class GlassDialog extends StatelessWidget {
 
   /// Прозрачное стекло: сквозь диалог видно то, что он меняет.
   final bool clear;
+
+  /// Перетаскивается ли окно за заголовок.
+  final bool draggable;
   final Color? backgroundColor;
+
+  @override
+  State<GlassDialog> createState() => _GlassDialogState();
+}
+
+class _GlassDialogState extends State<GlassDialog> {
+  final _area = GlobalKey();
+  final _window = GlobalKey();
+
+  /// Левый верхний угол окна; null, пока его не двигали (оно по центру).
+  Offset? _at;
+  Offset _grab = Offset.zero;
+
+  void _dragStart(DragStartDetails d) {
+    final area = _area.currentContext!.findRenderObject()! as RenderBox;
+    final window = _window.currentContext!.findRenderObject()! as RenderBox;
+    // от места, где окно видно, а не от [_at]: оно могло упереться в край
+    _grab =
+        window.localToGlobal(Offset.zero, ancestor: area) -
+        area.globalToLocal(d.globalPosition);
+  }
+
+  void _dragUpdate(DragUpdateDetails d) {
+    final area = _area.currentContext!.findRenderObject()! as RenderBox;
+    setState(() => _at = area.globalToLocal(d.globalPosition) + _grab);
+  }
+
+  Widget _header(GlassPalette p) {
+    final title = widget.title;
+    final header = title == null
+        ? const SizedBox(height: 14)
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+            child: DefaultTextStyle.merge(
+              style: TextStyle(
+                color: p.text,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+              child: title,
+            ),
+          );
+    if (!widget.draggable) return header;
+    return MouseRegion(
+      cursor: SystemMouseCursors.move,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        // окно держится за ту точку, на которую нажали
+        dragStartBehavior: DragStartBehavior.down,
+        onPanStart: _dragStart,
+        onPanUpdate: _dragUpdate,
+        child: header,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = GlassScope.paletteOf(context);
     final mq = MediaQuery.of(context);
     final inset =
-        insetPadding ??
+        widget.insetPadding ??
         const EdgeInsets.symmetric(horizontal: 20, vertical: 24);
     final textStyle = TextStyle(color: p.text, fontSize: 14, height: 1.35);
     Widget body = DefaultTextStyle.merge(
       style: textStyle,
       child: Padding(
-        padding: contentPadding ?? const EdgeInsets.fromLTRB(20, 8, 20, 8),
+        padding:
+            widget.contentPadding ?? const EdgeInsets.fromLTRB(20, 8, 20, 8),
         child:
-            content ??
+            widget.content ??
             Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children ?? const [],
+              children: widget.children ?? const [],
             ),
       ),
     );
-    if (scrollable)
+    if (widget.scrollable)
       body = Flexible(
         child: Scrollbar(child: SingleChildScrollView(child: body)),
       );
-    return AnimatedPadding(
-      padding: mq.viewInsets + inset,
+    return TweenAnimationBuilder<EdgeInsets>(
+      tween: EdgeInsetsTween(end: mq.viewInsets + inset),
       duration: const Duration(milliseconds: 100),
       curve: Curves.decelerate,
+      builder: (context, margin, child) => CustomSingleChildLayout(
+        key: _area,
+        delegate: _WindowLayout(
+          at: _at,
+          margin: margin,
+          typing: mq.viewInsets.bottom > 0,
+        ),
+        child: child,
+      ),
       child: MediaQuery.removeViewInsets(
         removeLeft: true,
         removeTop: true,
         removeRight: true,
         removeBottom: true,
         context: context,
-        child: Center(
+        child: KeyedSubtree(
+          key: _window,
           child: ConstrainedBox(
-            constraints: BoxConstraints(minWidth: 260, maxWidth: maxWidth),
+            constraints: BoxConstraints(
+              minWidth: 260,
+              maxWidth: widget.maxWidth,
+            ),
             child: Material(
               type: MaterialType.transparency,
               // Размытие подложки (σ18) делает сам solid-GlassCard —
               // второй фильтр поверх только утяжелял бы картинку.
               child: GlassCard(
                 solid: true,
-                clear: clear,
-                padding: const EdgeInsets.symmetric(vertical: 14),
+                clear: widget.clear,
+                padding: const EdgeInsets.only(bottom: 14),
                 child: IconTheme.merge(
                   data: IconThemeData(color: p.text),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (title != null)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
-                          child: DefaultTextStyle.merge(
-                            style: TextStyle(
-                              color: p.text,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            child: title!,
-                          ),
-                        ),
+                      _header(p),
                       body,
-                      if (actions != null && actions!.isNotEmpty)
+                      if (widget.actions != null && widget.actions!.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                           child: Wrap(
                             alignment: WrapAlignment.end,
                             spacing: 8,
                             runSpacing: 6,
-                            children: actions!,
+                            children: widget.actions!,
                           ),
                         ),
                     ],
@@ -125,6 +196,56 @@ class GlassDialog extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Ставит окно по центру или туда, куда его перетащили.
+class _WindowLayout extends SingleChildLayoutDelegate {
+  const _WindowLayout({
+    required this.at,
+    required this.margin,
+    required this.typing,
+  });
+
+  /// Сколько окна остаётся на экране, когда его уводят за край.
+  static const _keep = Size(96, 56);
+
+  final Offset? at;
+
+  /// Отступы от краёв вместе с клавиатурой.
+  final EdgeInsets margin;
+
+  /// Открыта клавиатура: окно целиком держится над ней.
+  final bool typing;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.deflate(margin).loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final at = this.at;
+    if (at == null) {
+      return margin.topLeft +
+          Alignment.center.alongOffset(
+            margin.deflateSize(size) - child as Offset,
+          );
+    }
+    final bottom = typing
+        ? size.height - margin.bottom - child.height
+        : size.height - _keep.height;
+    final side = math.min(_keep.width, child.width);
+    return Offset(
+      at.dx.clamp(
+        side - child.width,
+        math.max(side - child.width, size.width - side),
+      ),
+      at.dy.clamp(0, math.max(0, bottom)),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_WindowLayout old) =>
+      old.at != at || old.margin != margin || old.typing != typing;
 }
 
 /// Пункт стеклянного меню.
