@@ -315,7 +315,7 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
     }
     fill = fill.withValues(alpha: fill.a * w.opacity);
     final rim =
-        w.rim ?? (w.dark ? const Color(0x1FFFFFFF) : const Color(0x1A0E1B2E));
+        w.rim ?? (w.dark ? const Color(0x1FFFFFFF) : const Color(0x2E0E1B2E));
     final glint = w.plain
         ? 0.0
         : (w.dark ? GlassParam.glintDark : GlassParam.glintLight).value *

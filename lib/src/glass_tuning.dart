@@ -30,8 +30,8 @@ enum GlassParam {
   ),
   lensBevelLarge(
     GlassParamGroup.lens,
-    'Edge width, panels',
-    'Ширина края, панели',
+    'Edge width, large panels',
+    'Ширина края, большие панели',
     4,
     80,
     26,

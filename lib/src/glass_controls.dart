@@ -59,7 +59,7 @@ class GlassTile extends StatelessWidget {
     Widget tile = AdaptiveInk(
       fill: fill.withValues(alpha: fill.a * strength),
       builder: (context, p) {
-        final ink = enabled ? p.text : p.textMuted.withValues(alpha: 0.5);
+        final ink = enabled ? p.text : p.textMuted.withValues(alpha: 0.62);
         return LiquidSurface(
           radius: radius,
           color: tone(p),

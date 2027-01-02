@@ -216,8 +216,9 @@ class _GlassTuningPanelState extends State<GlassTuningPanel> {
           : Column(
               children: [
                 header,
+                // выше кнопок: ореолу выбранной нужно место
                 SizedBox(
-                  height: 44,
+                  height: 64,
                   child: GlassScrollRow(
                     squeeze: true,
                     padding: const EdgeInsets.symmetric(horizontal: 12),
