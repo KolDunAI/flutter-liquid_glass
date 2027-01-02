@@ -219,7 +219,15 @@ class GlassCard extends StatelessWidget {
               child: GlassSurface(
                 fill: fill.withValues(alpha: fill.a * presence),
                 dark: blur && presence > 0.5 ? p.isDark : null,
-                child: child,
+                // сквозь прозрачное стекло видно фото: второстепенному
+                // тексту нужен контраст посильнее
+                child: clear && !p.isOverlay
+                    ? GlassScope(
+                        palette: p.copyWith(textMuted: p.overlay().textMuted),
+                        light: light,
+                        child: child,
+                      )
+                    : child,
               ),
             ),
           ),
@@ -588,7 +596,7 @@ class _GlassButtonState extends State<GlassButton>
     final lightInk = p.text.computeLuminance() > 0.5;
     Color fg;
     if (!_enabled) {
-      fg = p.textMuted.withValues(alpha: 0.5);
+      fg = p.textMuted.withValues(alpha: 0.62);
     } else if (tint != null) {
       fg = Color.lerp(
         tint,
@@ -1003,7 +1011,7 @@ class _SegmentedSegmentState extends State<_SegmentedSegment>
         end: (selected || ppPressed) ? 1 : 0,
       ),
       builder: (context, v, _) {
-        final fg = !enabled ? p.textMuted.withValues(alpha: 0.5) : p.text;
+        final fg = !enabled ? p.textMuted.withValues(alpha: 0.62) : p.text;
         final on = selected || ppPressed;
         final light = GlassScope.lightOf(context);
         return Semantics(

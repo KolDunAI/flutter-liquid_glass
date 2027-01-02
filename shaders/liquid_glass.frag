@@ -47,7 +47,8 @@ float round_rect(vec2 p, vec4 rect, float radius, out vec2 n) {
 
 // Distance to the shape, its outward normal, and how much the wall of the
 // container is the contour here (0..1). Only the ends of the container pull
-// the drop, not its long sides.
+// the drop, not its long sides; the direction to an end is taken from a full
+// half circle there, so that it turns evenly and the contour has no kinks.
 float shape(vec2 p, out vec2 n, out float bare) {
   float a = round_rect(p, u_rect, u_geo.x, n);
   bare = 0.0;
@@ -55,21 +56,29 @@ float shape(vec2 p, out vec2 n, out float bare) {
   if (u_wall.z <= 0.0 || k <= 0.01) return a;
   vec2 w;
   float b = -round_rect(p, u_wall, u_wall_geo.x, w);
-  b += k * clamp(1.0 - 1.8 * abs(w.x), 0.0, 1.0);
+  float cap = 0.5 * min(u_wall.z, u_wall.w);
+  float r = max(cap + round_rect(p, u_wall, cap, w), 1.0);
+  float side = 1.0 - 1.8 * abs(w.x);
+  b += k * clamp(side, 0.0, 1.0);
+  // true slope of b: the edge stays one pixel soft where b changes fast
+  vec2 gb = -w;
+  if (side > 0.0 && side < 1.0) {
+    gb -= 1.8 * k * sign(w.x) * vec2(w.y * w.y, -w.x * w.y) / r;
+  }
   float h = max(k - abs(a - b), 0.0) / k;
   float wb = a < b ? 0.5 * h : 1.0 - 0.5 * h;
-  vec2 g = mix(n, -w, wb);
+  vec2 g = mix(n, gb, wb);
   float gl = length(g);
   n = g / max(gl, 0.0001);
   bare = smoothstep(0.5, 0.95, wb);
   return (min(a, b) - h * h * k * 0.25) / max(gl, 0.35);
 }
 
-// Nothing of the drop shows outside the container.
-bool outside(vec2 p) {
-  if (u_wall.z <= 0.0) return false;
+// Nothing of the drop shows outside the container; px = softness of its edge.
+float within(vec2 p, float px) {
+  if (u_wall.z <= 0.0) return 1.0;
   vec2 w;
-  return round_rect(p, u_wall, u_wall_geo.x, w) > 0.0;
+  return clamp(0.5 - round_rect(p, u_wall, u_wall_geo.x, w) / px, 0.0, 1.0);
 }
 
 vec3 toned(vec3 c, vec3 tone) {
@@ -142,10 +151,10 @@ void main() {
   vec2 n;
   float bare;
   float d = shape(p, n, bare);
-  float mask = clamp(0.5 - d, 0.0, 1.0);
+  float mask = clamp(0.5 - d, 0.0, 1.0) * within(p, 1.0);
   // One exit from main(), see glass_material.frag.
   frag_color = vec4(0.0);
-  if (mask > 0.0 && !outside(p)) {
+  if (mask > 0.0) {
     float h = clamp(1.0 + d / max(u_geo.y, 1.0), 0.0, 1.0);
     float bend = 1.0 - sqrt(max(1.0 - h * h, 0.0));
     float shift = u_geo.z * bend;

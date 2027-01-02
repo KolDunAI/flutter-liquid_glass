@@ -116,7 +116,12 @@ class _StretchDockState extends State<StretchDock> {
       old.pointer?.removeListener(_moved);
       widget.pointer?.addListener(_moved);
     }
+    if (old.overhangOf != widget.overhangOf) _recheck();
   }
+
+  /// The panel has come or changed its size under a pointer that rests.
+  void _recheck() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => _moved());
 
   @override
   void dispose() {
@@ -246,7 +251,16 @@ class _StretchDockState extends State<StretchDock> {
       children: [
         for (final i in items) _item(i),
         if (overIdx >= 0)
-          KeyedSubtree(key: _overhangKey, child: widget.overhang!),
+          KeyedSubtree(
+            key: _overhangKey,
+            child: NotificationListener<SizeChangedLayoutNotification>(
+              onNotification: (_) {
+                _recheck();
+                return false;
+              },
+              child: SizeChangedLayoutNotifier(child: widget.overhang!),
+            ),
+          ),
       ],
     );
   }
