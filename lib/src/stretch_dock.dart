@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show ValueListenable, mapEquals;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'edge_melt.dart' show MeltEdges;
 import 'liquid_surface.dart' show LensGroup, LensPart;
 import 'magnetic_dock.dart' show HitOnly;
 
@@ -284,7 +285,9 @@ class _StretchDockState extends State<StretchDock> {
       for (final (ii, it) in g.indexed) {
         body.add(it);
         gaps.add(
-          body.length == 1 ? 0 : (ii == 0 ? widget.groupSpacing : widget.spacing),
+          body.length == 1
+              ? 0
+              : (ii == 0 ? widget.groupSpacing : widget.spacing),
         );
       }
     }
@@ -312,16 +315,18 @@ class _StretchDockState extends State<StretchDock> {
             ],
             if (body.isNotEmpty)
               Flexible(
-                child: SingleChildScrollView(
-                  physics: const ClampingScrollPhysics(),
-                  clipBehavior: Clip.hardEdge,
-                  padding: EdgeInsets.fromLTRB(
-                    pad,
-                    14,
-                    pad,
-                    widget.endPadding,
+                child: MeltEdges(
+                  child: SingleChildScrollView(
+                    physics: const ClampingScrollPhysics(),
+                    clipBehavior: Clip.hardEdge,
+                    padding: EdgeInsets.fromLTRB(
+                      pad,
+                      14,
+                      pad,
+                      widget.endPadding,
+                    ),
+                    child: _group(body, gaps),
                   ),
-                  child: _group(body, gaps),
                 ),
               ),
             if (widget.footer.isNotEmpty) ...[
@@ -448,9 +453,7 @@ class _RenderDockFlow extends RenderBox
     for (final (k, c) in items.indexed) {
       y += k < gaps.length ? gaps[k] : 0;
       final inset = insets[k];
-      final x = side == DockSide.right
-          ? width - inset - c.size.width
-          : inset;
+      final x = side == DockSide.right ? width - inset - c.size.width : inset;
       (c.parentData! as _DockFlowParentData).offset = Offset(x, y);
       y += c.size.height;
       bottom = math.max(bottom, y);

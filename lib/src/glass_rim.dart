@@ -39,6 +39,7 @@ class GlassRim extends StatelessWidget {
         child: IgnorePointer(
           child: RepaintBoundary(
             child: LiquidSurface(
+              melts: false,
               radius: radius,
               color: const Color(0x00000000),
               material: GlassMaterial.raw,

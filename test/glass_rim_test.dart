@@ -124,5 +124,17 @@ void main() {
       light.applyGravity(5, 0);
     }
     expect(light.angle, greaterThan(flat + 0.2));
+    // settled: a hand that only holds the phone asks for no frames
+    for (var i = 0; i < 60; i++) {
+      light.applyGravity(5, 0);
+    }
+    var moves = 0;
+    void count() => moves++;
+    light.tilt.addListener(count);
+    for (var i = 0; i < 100; i++) {
+      light.applyGravity(5 + (i % 7 - 3) * 0.1, (i % 5 - 2) * 0.1);
+    }
+    light.tilt.removeListener(count);
+    expect(moves, 0);
   });
 }

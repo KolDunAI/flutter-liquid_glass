@@ -28,6 +28,7 @@ uniform vec4 u_lay;     // 27 something drawn below since the snapshot (the
 uniform vec2 u_lay_geo;  // 31 its radius, x where its colour changes
 uniform vec4 u_lay_a;   // 33 colour left of that
 uniform vec4 u_lay_b;   // 37 and right of it
+uniform float u_keep;   // 41 1: all of the lens, 0: none (a drop dissolves)
 uniform sampler2D u_texture_input;
 
 out vec4 frag_color;
@@ -47,23 +48,27 @@ float round_rect(vec2 p, vec4 rect, float radius, out vec2 n) {
 
 // Distance to the shape, its outward normal, and how much the wall of the
 // container is the contour here (0..1). Only the ends of the container pull
-// the drop, not its long sides; the direction to an end is taken from a full
-// half circle there, so that it turns evenly and the contour has no kinks.
+// the drop, not its long sides: left and right, or top and bottom when the
+// blend is negative. The direction to an end is taken from a wide arc there,
+// so that it turns evenly and the contour has no kinks.
 float shape(vec2 p, out vec2 n, out float bare) {
   float a = round_rect(p, u_rect, u_geo.x, n);
   bare = 0.0;
-  float k = u_wall_geo.y;
+  float k = abs(u_wall_geo.y);
   if (u_wall.z <= 0.0 || k <= 0.01) return a;
+  vec2 e = u_wall_geo.y < 0.0 ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
   vec2 w;
   float b = -round_rect(p, u_wall, u_wall_geo.x, w);
-  float cap = 0.5 * min(u_wall.z, u_wall.w);
+  float cap = min(0.5 * min(u_wall.z, u_wall.w),
+                  max(1.5 * u_wall_geo.x, 0.5 * min(u_rect.z, u_rect.w)));
   float r = max(cap + round_rect(p, u_wall, cap, w), 1.0);
-  float side = 1.0 - 1.8 * abs(w.x);
-  b += k * clamp(side, 0.0, 1.0);
+  float along = dot(w, e);
+  float side = clamp(1.0 - 1.4 * abs(along), 0.0, 1.0);
+  b += k * side * side * (3.0 - 2.0 * side);
   // true slope of b: the edge stays one pixel soft where b changes fast
   vec2 gb = -w;
   if (side > 0.0 && side < 1.0) {
-    gb -= 1.8 * k * sign(w.x) * vec2(w.y * w.y, -w.x * w.y) / r;
+    gb -= 8.4 * side * (1.0 - side) * k * sign(along) * (e - w * along) / r;
   }
   float h = max(k - abs(a - b), 0.0) / k;
   float wb = a < b ? 0.5 * h : 1.0 - 0.5 * h;
@@ -151,7 +156,13 @@ void main() {
   vec2 n;
   float bare;
   float d = shape(p, n, bare);
-  float mask = clamp(0.5 - d, 0.0, 1.0) * within(p, 1.0);
+  float mask = clamp(0.5 - d, 0.0, 1.0) * within(p, 1.0) * u_keep;
+  // The wall keeps its own edge: the glass of the container goes through.
+  if (u_wall.z > 0.0) {
+    vec2 w;
+    float in_wall = -round_rect(p, u_wall, u_wall_geo.x, w);
+    mask *= smoothstep(0.0, max(u_geo.y, 1.0), in_wall);
+  }
   // One exit from main(), see glass_material.frag.
   frag_color = vec4(0.0);
   if (mask > 0.0) {

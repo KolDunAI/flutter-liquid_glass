@@ -239,13 +239,15 @@ class _GlassTuningPanelState extends State<GlassTuningPanel> {
                   ),
                 ),
                 Expanded(
-                  child: ListView(
-                    key: ValueKey(_group),
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-                    children: [
-                      for (final v in GlassParam.values)
-                        if (v.group == _group) _ParamRow(v, _t(v.en, v.ru)),
-                    ],
+                  child: MeltEdges(
+                    child: ListView(
+                      key: ValueKey(_group),
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+                      children: [
+                        for (final v in GlassParam.values)
+                          if (v.group == _group) _ParamRow(v, _t(v.en, v.ru)),
+                      ],
+                    ),
                   ),
                 ),
                 Padding(

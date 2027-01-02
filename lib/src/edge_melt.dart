@@ -175,7 +175,283 @@ class _EdgeMeltBox extends SingleChildRenderObjectWidget {
   }
 }
 
-class RenderEdgeMelt extends RenderProxyBox {
+/// Тот, у кого стекло ([RenderLiquidSurface]) спрашивает форму у края.
+abstract interface class MeltHost {
+  void surfaceAttached(RenderLiquidSurface s);
+  void surfaceDetached(RenderLiquidSurface s);
+
+  /// null — стекло целое.
+  GlassShape? dropFor(RenderLiquidSurface s);
+}
+
+/// Форма блока [r], который на [t] (0..1) ушёл в край [wall] контейнера
+/// [box]. Конец блока, обращённый внутрь, едет к стенке и при этом
+/// распрямляется: дуга становится шире и положе, пока не совпадёт с линией
+/// стенки. Переход между ними скруглён. Всё в одних координатах. [room] —
+/// сколько места вдоль стенки до середины промежутков с соседями.
+GlassShape _dropShape({
+  required Rect r,
+  required double radius,
+  required double wall,
+  required Rect box,
+  required double boxRadius,
+  required double t,
+  required bool start,
+  required bool vertical,
+  double room = double.infinity,
+}) {
+  final cross = vertical ? r.width : r.height;
+  final along = vertical ? r.height : r.width;
+  final boxCross = vertical ? box.width : box.height;
+  final far = vertical
+      ? (start ? r.bottom : r.top)
+      : (start ? r.right : r.left);
+  final tip = far + (wall - far) * t;
+  final ease = t * t * (3 - 2 * t) * GlassParam.meltStraighten.value;
+  final wide = math.max(
+    cross,
+    math.min(room, math.min(boxCross * 2, cross * (vertical ? 2 : 3.4))),
+  );
+  final c = cross + (wide - cross) * ease;
+  final l = math.max(along, c);
+  final rect = vertical
+      ? Rect.fromLTWH(r.center.dx - c / 2, start ? tip - l : tip, c, l)
+      : Rect.fromLTWH(start ? tip - l : tip, r.center.dy - c / 2, l, c);
+  final own = math.min(radius, math.min(along, cross) / 2);
+  final grow = (t / 0.35).clamp(0.0, 1.0);
+  return (
+    rect: rect,
+    radius: own + (c / 2 - own) * ease.clamp(0.0, 1.0),
+    side: start ? -1 : 1,
+    wall: box,
+    wallRadius: boxRadius,
+    // не больше самого выступа: у стенки переход исчезает вместе с ним;
+    // дуге шире контейнера переход не нужен, она сама доходит до углов
+    blend:
+        (1 - 0.9 * (c / boxCross - 1).clamp(0.0, 1.0)) *
+        math.min(
+          GlassParam.meltBlend.value * grow * grow * (3 - 2 * grow),
+          math.min((wall - tip).abs() * 1.8, math.max(4, room - cross)),
+        ),
+    melt: t,
+    vertical: vertical,
+  );
+}
+
+/// Края вертикальной прокрутки, с которыми сливается стекло внутри: обернуть
+/// сам список. Всё невысокое стекло (кнопки, поля, плитки, строки) у
+/// верхнего и нижнего края упирается в него с зазором, распрямляется и
+/// перетекает в него так же, как в [EdgeMelt]. Если у списка нет своего
+/// стеклянного контейнера (док над холстом), сливаться не с чем: стекло
+/// сжимается у края скруглённым. Раскладка не меняется.
+class MeltEdges extends StatelessWidget {
+  const MeltEdges({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => _MeltEdgesBox(
+    child: Builder(
+      builder: (context) {
+        void moved(int depth, ScrollMetrics m) {
+          if (depth != 0 || m.axis != Axis.vertical) return;
+          context.findAncestorRenderObjectOfType<RenderMeltEdges>()?.check(
+            before: m.extentBefore,
+            after: m.extentAfter,
+          );
+        }
+
+        return NotificationListener<ScrollMetricsNotification>(
+          onNotification: (n) {
+            moved(n.depth, n.metrics);
+            return false;
+          },
+          child: NotificationListener<ScrollUpdateNotification>(
+            onNotification: (n) {
+              moved(n.depth, n.metrics);
+              return false;
+            },
+            child: child,
+          ),
+        );
+      },
+    ),
+  );
+}
+
+class _MeltEdgesBox extends SingleChildRenderObjectWidget {
+  const _MeltEdgesBox({super.child});
+
+  @override
+  RenderMeltEdges createRenderObject(BuildContext context) => RenderMeltEdges();
+}
+
+class RenderMeltEdges extends RenderProxyBox implements MeltHost {
+  /// Выше этого — панель, а не элемент: её просто обрезает край.
+  static const double maxHeight = 80;
+
+  final _surfaces = <RenderLiquidSurface>{};
+  final _melting = <RenderLiquidSurface>{};
+  bool _scheduled = false;
+
+  @override
+  void surfaceAttached(RenderLiquidSurface s) => _surfaces.add(s);
+  @override
+  void surfaceDetached(RenderLiquidSurface s) {
+    _surfaces.remove(s);
+    _melting.remove(s);
+  }
+
+  /// Сколько прокручено и сколько осталось: то, что и без прокрутки стоит у
+  /// самого края, с ним не сливается.
+  double _before = 0, _after = 0;
+
+  /// Список сдвинулся: перерисовать стекло у краёв. Ленивый список
+  /// переставит блоки только при раскладке, поэтому ещё раз после кадра.
+  void check({required double before, required double after}) {
+    _before = before;
+    _after = after;
+    _mark();
+    if (_scheduled) return;
+    _scheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (attached) _mark(near: false);
+    });
+  }
+
+  void _mark({bool near = true}) {
+    for (final s in _surfaces) {
+      if (!s.attached || !s.hasSize) continue;
+      final was = _melting.contains(s);
+      final place = _place(s);
+      final on = place != null && (place.cut > 0 || (near && place.cut > -60));
+      if (was || on) s.markNeedsPaint();
+    }
+  }
+
+  ({RenderBox view, Rect r, bool start, double cut})? _place(
+    RenderLiquidSurface s,
+  ) {
+    if (s.size.isEmpty || s.size.height > maxHeight) return null;
+    RenderObject? n = s.parent;
+    while (n != null && n != this && n is! RenderAbstractViewport) {
+      n = n.parent;
+    }
+    if (n is! RenderAbstractViewport || n is! RenderBox) return null;
+    final view = n as RenderBox;
+    if (!view.hasSize) return null;
+    final r = MatrixUtils.transformRect(
+      s.getTransformTo(view),
+      Offset.zero & s.size,
+    );
+    final gap = GlassParam.meltGap.value;
+    final top = math.min(gap - r.top, _before);
+    final bottom = math.min(r.bottom - (view.size.height - gap), _after);
+    return top >= bottom
+        ? (view: view, r: r, start: true, cut: top)
+        : (view: view, r: r, start: false, cut: bottom);
+  }
+
+  @override
+  GlassShape? dropFor(RenderLiquidSurface s) {
+    final place = s.attached && s.hasSize ? _place(s) : null;
+    if (place == null || place.cut <= 0 || place.r.height <= 0) {
+      _melting.remove(s);
+      return null;
+    }
+    _melting.add(s);
+    final (:view, :r, :start, :cut) = place;
+    final t = (cut / (r.height + GlassParam.meltGap.value)).clamp(0.0, 1.0);
+    final back = Matrix4.tryInvert(s.getTransformTo(view));
+    if (back == null) return null;
+    final around = _glassAround(view);
+    final (box, round) = around ?? (Offset.zero & view.size, 0.0);
+    final scale = s.size.height / r.height;
+    Rect local(Rect r) => MatrixUtils.transformRect(back, r);
+    final wall = start ? box.top : box.bottom;
+    final edge = local(Rect.fromLTRB(0, wall, 1, wall)).top;
+    if (around == null) {
+      // стенки здесь нет, сливаться не с чем: блок сжимается у края,
+      // оставаясь скруглённым со всех сторон
+      final whole = local(r.shift(Offset(0, start ? cut : -cut)));
+      final h = whole.height * (1 - t);
+      final w = whole.width * (1 - t * t);
+      return (
+        rect: Rect.fromLTWH(
+          whole.center.dx - w / 2,
+          start ? whole.top : whole.bottom - h,
+          w,
+          h,
+        ),
+        radius: math.min(s.radius, h / 2),
+        side: start ? -1 : 1,
+        wall: local(box.inflate(60)),
+        wallRadius: 0,
+        blend: 0,
+        melt: t,
+        vertical: true,
+      );
+    }
+    return _dropShape(
+      r: local(r.shift(Offset(0, start ? cut : -cut))),
+      radius: s.radius,
+      wall: edge,
+      box: local(box),
+      boxRadius: round * scale,
+      t: t,
+      start: start,
+      vertical: true,
+      room: _room(s, view, r) * scale,
+    );
+  }
+
+  /// Ширина, до которой блок растекается, не заходя на соседей по ряду.
+  double _room(RenderLiquidSurface s, RenderBox view, Rect r) {
+    var half = double.infinity;
+    for (final o in _surfaces) {
+      if (o == s || !o.attached || !o.hasSize || o.size.isEmpty) continue;
+      final at = MatrixUtils.transformRect(
+        o.getTransformTo(view),
+        Offset.zero & o.size,
+      );
+      if (at.bottom <= r.top || at.top >= r.bottom) continue;
+      final space = at.left >= r.right
+          ? at.left - r.right
+          : (at.right <= r.left ? r.left - at.right : double.infinity);
+      half = math.min(half, r.width / 2 + space / 2);
+    }
+    return half * 2;
+  }
+
+  /// Стекло, край которого совпадает с краями прокрутки; null — его нет.
+  static (Rect, double)? _glassAround(RenderBox view) {
+    final own = Offset.zero & view.size;
+    for (
+      RenderObject? up = view.parent;
+      up is RenderBox && up.hasSize;
+      up = up.parent
+    ) {
+      final at = MatrixUtils.transformPoint(
+        view.getTransformTo(up),
+        Offset.zero,
+      );
+      final r = Rect.fromLTWH(-at.dx, -at.dy, up.size.width, up.size.height);
+      if ((r.top - own.top).abs() > 3 || (r.bottom - own.bottom).abs() > 6) {
+        break;
+      }
+      final radius = switch (up) {
+        RenderLiquidSurface(:final radius) => radius,
+        RenderClipRRect(:final borderRadius) =>
+          borderRadius.resolve(TextDirection.ltr).topLeft.x,
+        _ => 0.0,
+      };
+      if (radius > 0) return (r, math.min(radius, r.shortestSide / 2));
+    }
+    return null;
+  }
+}
+
+class RenderEdgeMelt extends RenderProxyBox implements MeltHost {
   RenderEdgeMelt(this._position);
 
   ScrollPosition _position;
@@ -195,7 +471,9 @@ class RenderEdgeMelt extends RenderProxyBox {
 
   /// Стекло внутри рисует каплю само.
   final _surfaces = <RenderLiquidSurface>{};
+  @override
   void surfaceAttached(RenderLiquidSurface s) => _surfaces.add(s);
+  @override
   void surfaceDetached(RenderLiquidSurface s) => _surfaces.remove(s);
 
   /// Поля вокруг видимого стекла внутри блока (область нажатия шире самой
@@ -355,6 +633,7 @@ class RenderEdgeMelt extends RenderProxyBox {
   /// Форма стекла [surface] в его координатах, пока блок сливается со
   /// стенкой: дальний конец приближается к ней, ближний уходит за неё, а
   /// между ними материал растекается. null — блок целый.
+  @override
   GlassShape? dropFor(RenderLiquidSurface surface) {
     final t = _t;
     if (t <= 0 || child == null) return null;
@@ -366,30 +645,20 @@ class RenderEdgeMelt extends RenderProxyBox {
     final wall = _atLeft
         ? _cutLeft - _insetLeft
         : size.width - _cutRight + _insetRight;
-    // от дальнего конца блока до стенки
-    final far = _atLeft ? r.right : r.left;
-    final tip = far + (wall - far) * t;
-    final h = r.height * (1 - GlassParam.meltFlatten.value * t);
-    final w = math.max(r.width, h);
-    final drop = Rect.fromLTWH(
-      _atLeft ? tip - w : tip,
-      r.center.dy - h / 2,
-      w,
-      h,
-    ).shift(Offset(-_childX, 0));
     final back = Matrix4.tryInvert(m);
     if (back == null) return null;
     final (box, round) = _container(wall);
-    final local = MatrixUtils.transformRect(back, drop);
-    final scale = local.height / drop.height;
-    return (
-      rect: local,
-      radius: math.min(surface.radius, local.shortestSide / 2),
-      side: _atLeft ? -1 : 1,
-      wall: MatrixUtils.transformRect(back, box.shift(Offset(-_childX, 0))),
-      wallRadius: round * scale,
-      blend: GlassParam.meltBlend.value * 4 * t * (1 - t) * scale,
-      melt: t,
+    Rect local(Rect r) =>
+        MatrixUtils.transformRect(back, r.shift(Offset(-_childX, 0)));
+    return _dropShape(
+      r: local(r),
+      radius: surface.radius,
+      wall: local(Rect.fromLTRB(wall, 0, wall, 1)).left,
+      box: local(box),
+      boxRadius: round * surface.size.height / r.height,
+      t: t,
+      start: _atLeft,
+      vertical: false,
     );
   }
 

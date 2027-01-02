@@ -445,13 +445,14 @@ enum GlassParam {
     30,
     'px',
   ),
-  meltFlatten(
+  meltStraighten(
     GlassParamGroup.melt,
-    'Flattening of the drop',
-    'Сплющивание капли',
+    'Edge straightens into the wall',
+    'Распрямление края',
     0,
+    1.5,
     1,
-    0.35,
+    '×',
   ),
   meltFade(
     GlassParamGroup.melt,

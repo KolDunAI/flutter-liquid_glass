@@ -149,4 +149,107 @@ void main() {
     await t.tapAt(const Offset(32, 29));
     expect(taps, [0]);
   });
+
+  Future<(ScrollController, List<int>)> column(
+    WidgetTester t, {
+    required double radius,
+  }) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final taps = <int>[];
+    await t.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(GlassPalette.light),
+        builder: (context, child) =>
+            GlassScope(palette: GlassPalette.light, child: child!),
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 104,
+            height: 200,
+            child: Material(
+              borderRadius: BorderRadius.circular(radius),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(radius),
+                child: MeltEdges(
+                  child: SingleChildScrollView(
+                    controller: scroll,
+                    child: Wrap(
+                      children: [
+                        for (var i = 0; i < 20; i++)
+                          GlassButton(
+                            key: ValueKey(i),
+                            icon: Icons.add,
+                            tooltip: 'b$i',
+                            small: true,
+                            onPressed: () => taps.add(i),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    return (scroll, taps);
+  }
+
+  testWidgets('a vertical list melts into its edges too', (t) async {
+    final (scroll, taps) = await column(t, radius: 20);
+    // at rest the first rows are whole, the one at the bottom edge melts
+    expect(glass(t, 0).debugShape.melt, 0);
+    final rest = face(t, 0);
+    final low = glass(t, 8).debugShape;
+    expect((low.side, low.vertical), (1, true));
+    expect(low.melt, greaterThan(0));
+    // the drop starts only when the glass has come to the edge
+    final gap = GlassParam.meltGap.value;
+    scroll.jumpTo(rest.top - gap);
+    await t.pump();
+    expect(glass(t, 0).debugShape.melt, 0);
+    var before = 0.0;
+    for (final x in [8.0, 16.0, 24.0, 32.0]) {
+      scroll.jumpTo(rest.top + x);
+      await t.pump();
+      final a = glass(t, 0).debugShape, b = glass(t, 1).debugShape;
+      expect(a.side, -1);
+      expect(a.melt, greaterThan(before));
+      // wider and flatter, but not over its neighbour
+      expect(a.rect.width, greaterThanOrEqualTo(rest.width));
+      expect(
+        a.rect.right,
+        lessThanOrEqualTo(b.rect.left + face(t, 1).left - rest.left + 0.01),
+      );
+      before = a.melt;
+    }
+    // gone into the edge altogether
+    scroll.jumpTo(rest.bottom + 4);
+    await t.pump();
+    expect(glass(t, 0).debugShape.melt, 1);
+    scroll.jumpTo(0);
+    await t.pumpAndSettle();
+    await t.tapAt(rest.center);
+    expect(taps, [0]);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a list without a container: glass shrinks, stays round', (
+    t,
+  ) async {
+    final (scroll, _) = await column(t, radius: 0);
+    final rest = face(t, 0);
+    scroll.jumpTo(rest.top + 16);
+    await t.pump();
+    final s = glass(t, 0).debugShape;
+    expect(s.melt, inExclusiveRange(0, 1));
+    expect(s.blend, 0);
+    expect(s.rect.height, lessThan(rest.height));
+    expect(s.rect.width, lessThan(rest.width));
+    expect(s.radius, closeTo(s.rect.height / 2, 0.01));
+    expect(t.takeException(), isNull);
+  });
 }

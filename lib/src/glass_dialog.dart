@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'edge_melt.dart' show MeltEdges;
 import 'glass.dart';
 
 /// Стеклянный диалог вместо AlertDialog / SimpleDialog: размытая подложка,
@@ -63,7 +64,9 @@ class GlassDialog extends StatelessWidget {
     );
     if (scrollable)
       body = Flexible(
-        child: Scrollbar(child: SingleChildScrollView(child: body)),
+        child: MeltEdges(
+          child: Scrollbar(child: SingleChildScrollView(child: body)),
+        ),
       );
     return AnimatedPadding(
       padding: mq.viewInsets + inset,
@@ -214,14 +217,16 @@ Future<T?> showGlassMenu<T>(
                   solid: true,
                   radius: 18,
                   padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Scrollbar(
-                    child: ListView(
-                      padding: EdgeInsets.zero,
-                      shrinkWrap: true,
-                      children: [
-                        for (final it in items)
-                          _GlassMenuRow<T>(item: it, height: rowH),
-                      ],
+                  child: MeltEdges(
+                    child: Scrollbar(
+                      child: ListView(
+                        padding: EdgeInsets.zero,
+                        shrinkWrap: true,
+                        children: [
+                          for (final it in items)
+                            _GlassMenuRow<T>(item: it, height: rowH),
+                        ],
+                      ),
                     ),
                   ),
                 ),
