@@ -34,6 +34,15 @@ class GlassLight {
   AppLifecycleListener? _lifecycle;
   double? _x;
   double _y = 0;
+
+  /// Бликам есть куда догонять наклон; в руке, которая просто держит
+  /// телефон, — нет.
+  bool _turning = false;
+  int _still = 0;
+
+  /// Поворот света, радианы: меньший — дрожь руки, его не видно, а каждый
+  /// кадр перерисовывает весь экран.
+  static const _wake = 0.07, _step = 0.012;
   static const _period = Duration(milliseconds: 33);
 
   /// Двигать блики от наклона устройства. Вызвать один раз в `main` после
@@ -71,8 +80,10 @@ class GlassLight {
     _x = null;
   }
 
-  /// Показание акселерометра, м/с². Дрожь руки сглаживается, а мелкие
-  /// изменения пропускаются: неподвижный телефон ничего не перерисовывает.
+  /// Показание акселерометра, м/с². Дрожь руки сглаживается; свет трогается
+  /// с места, только когда телефон правда наклонили, дальше идёт плавно и
+  /// замирает, когда наклон закончился. Телефон, который просто держат,
+  /// ничего не перерисовывает.
   @visibleForTesting
   void applyGravity(double x, double y) {
     final lag = GlassParam.glintLag.value;
@@ -85,7 +96,17 @@ class GlassLight {
     final next =
         GlassParam.glintTilt.value *
         ((_x! / g).clamp(-1.0, 1.0) + 0.5 * (_y / g).clamp(-1.0, 1.0));
-    if ((next - tilt.value).abs() > 0.012) tilt.value = next;
+    final by = (next - tilt.value).abs();
+    if (!_turning && by < _wake) return;
+    _turning = true;
+    if (by > _step) {
+      _still = 0;
+      // первый шаг — от места, где свет стоял: без скачка
+      tilt.value += (next - tilt.value) * 0.4;
+    } else if (++_still > 10) {
+      _turning = false;
+      _still = 0;
+    }
   }
 }
 

@@ -239,13 +239,15 @@ class _GlassTuningPanelState extends State<GlassTuningPanel> {
                   ),
                 ),
                 Expanded(
-                  child: ListView(
-                    key: ValueKey(_group),
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-                    children: [
-                      for (final v in GlassParam.values)
-                        if (v.group == _group) _ParamRow(v, _t(v.en, v.ru)),
-                    ],
+                  child: MeltEdges(
+                    child: ListView(
+                      key: ValueKey(_group),
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+                      children: [
+                        for (final v in GlassParam.values)
+                          if (v.group == _group) _ParamRow(v, _t(v.en, v.ru)),
+                      ],
+                    ),
                   ),
                 ),
                 Padding(
@@ -291,6 +293,29 @@ class _ParamRow extends StatelessWidget {
       listenable: t,
       builder: (context, _) {
         final v = t[param];
+        if (param.isSwitch) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: p.text,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                GlassSwitch(
+                  value: v > 0,
+                  onChanged: (on) => t[param] = on ? 1 : 0,
+                ),
+              ],
+            ),
+          );
+        }
         final range = param.max - param.min;
         final digits = range > 100 ? 0 : (range > 8 ? 1 : 2);
         return Column(

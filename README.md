@@ -73,9 +73,9 @@ MaterialApp(theme: buildTheme(myPalette), ...)
 | `src/glass_rim.dart` | `GlassRim`: только кромка с бликами поверх непрозрачного содержимого (миниатюра, образец цвета) |
 | `src/glass_light.dart` | `GlassLight`: общий свет. Блики стоят на месте и чуть поворачиваются от наклона телефона (`GlassLight.instance.enableTilt()` в `main`), палец их не двигает: касание зажигает стекло изнутри (`GlassGlow`) |
 | `src/glass.dart` | `GlassScope`, `GlassCard`, `GlassButton`, `GlassSegmented`, `GlassBackground` (aurora), `GlassBackdrop`, `StaggerIn`, `PanelLabel` |
-| `src/glass_dialog.dart` | `GlassDialog`, `showGlassMenu` |
+| `src/glass_dialog.dart` | `GlassDialog` (окно, перетаскивается за заголовок; `draggable: false` — стоит на месте), `showGlassMenu` |
 | `src/liquid_glass.dart` | `LiquidGlassBackdrop`: линза отдельно от материала, загрузка шейдера; на Skia вместо линзы обычное размытие |
-| `src/edge_melt.dart` | `GlassScrollRow` (готовый ряд с горизонтальной прокруткой) и `EdgeMelt` (один блок в своём списке): блок упирается видимым краем в стенку с зазором, потом сжимается подпись, а когда остался кружок со значком, меняется форма и стекло каплей перетекает в стенку |
+| `src/edge_melt.dart` | `GlassScrollRow` (готовый ряд с горизонтальной прокруткой) и `EdgeMelt` (один блок в своём списке): блок упирается видимым краем в стенку с зазором, потом сжимается подпись, а когда остался кружок со значком, меняется форма и стекло каплей перетекает в стенку, а его край распрямляется. `MeltEdges` — то же для вертикальной прокрутки: обернуть сам список, стекло внутри (не выше 80 px) находит края само |
 | `src/adaptive_ink.dart` | `AdaptiveBackdrop` (обернуть фон/холст под стеклом), `AdaptiveInk`: как в iOS, `GlassButton` над светлым фоном целиком светлая с тёмным текстом, над тёмным — наоборот (у `GlassSegmented` меняется текст), переход плавный; карточки и меню остаются в цвете темы; без `AdaptiveBackdrop` — цвета палитры |
 | `src/magnetic_morph.dart` | `MagneticPointer` (один тикер на приложение) + `MagneticPointerHost` + `MagneticMorph`: кнопка притягивается к курсору/пальцу/стилусу сдвигом и лёгким масштабом (форма не деформируется) |
 | `src/glass_slider.dart` | `GlassSlider`: стеклянная дорожка и стеклянный круг, сквозь который видны дорожка и фон; прилипает к указателю |
@@ -85,6 +85,7 @@ MaterialApp(theme: buildTheme(myPalette), ...)
 | `src/edge_interaction.dart` | `EdgeStableScope`: отслеживание стабильного состояния прокрутки (палец отпущен + скролл осел, таймер 140 мс) |
 | `src/edge_stable.dart` | `GlassEdgeScroll` + `EdgeMergeClip`: прокручиваемый контейнер с=edge-merge — обрезанные у границ элементы сжимаются/гаснут, оставшиеся растут на освободившееся место, snap к чистому положению после отпускания, поэтом/union-регионы вложенных блоков |
 | `src/stretch_dock.dart` | `StretchDock`: док с выезжающей «надстройкой» (`overhang`) — панель управления накладывается поверх колонки миниатюр при открытом элементе |
+| `src/slide_select.dart` | `SlideSelect`: нажать, отвести к кнопке, отпустить — она сработает (в `StretchDock` уже есть); `SlideTarget`, `SlideSelection`, `SlideGestureRecognizer` — для своих кнопок и жестов; `HideWhenEmpty` |
 | `src/shape_icons.dart`, `src/editable_name.dart`, `src/scrub.dart` | нарисованные иконки, редактируемое имя, «скраб» чисел |
 
 ## Для нескольких приложений и агентов
@@ -112,6 +113,11 @@ Path-зависимость — живая ссылка на исходники:
 (равномерный коэффициент, потолок 1.2x). После отпускания скролл делает
 доводку к ближайшему «чистому» положению. Поддерживает `leading`/`trailing` —
 непрокручиваемые элементы по краям.
+
+**Недоступное не показывается**: `GlassButton` и `GlassTextButton` без действия,
+`StretchDockItem(enabled: false)` и неактивные пункты меню места не занимают, а
+`GlassCard`, в которой скрыто всё, исчезает целиком. Оставить приглушённой —
+`showDisabled: true` (например, на время загрузки).
 
 **`StretchDock`** — док с выезжающей «надстройкой» (`overhang`): при открытом
 элементе панель управления накладывается поверх колонки миниатюр, как стеклянная

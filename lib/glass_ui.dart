@@ -44,4 +44,5 @@ export 'src/magnetic_morph.dart';
 export 'src/palette.dart';
 export 'src/scrub.dart';
 export 'src/shape_icons.dart';
+export 'src/slide_select.dart';
 export 'src/stretch_dock.dart';

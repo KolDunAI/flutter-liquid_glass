@@ -42,7 +42,7 @@ void main() {
     final small = (await show(t, 32, card())).debugDepth;
     expect(small, (await show(t, 32, button)).debugDepth);
     var last = small;
-    for (final side in [50.0, 64.0, 80.0, 88.0]) {
+    for (final side in [50.0, 64.0, 80.0, 95.0]) {
       final now = (await show(t, side, card())).debugDepth;
       expect(now.bevel, greaterThan(last.bevel));
       expect(now.blur, greaterThan(last.blur));

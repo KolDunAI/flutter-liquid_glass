@@ -3,9 +3,10 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-import 'edge_melt.dart' show RenderEdgeMelt;
+import 'edge_melt.dart' show MeltHost;
 import 'glass_light.dart';
 import 'glass_tuning.dart';
 import 'liquid_glass.dart';
@@ -51,7 +52,32 @@ enum GlassMaterial {
   /// [color] с прозрачностью этого материала.
   Color fill(Color color, {required bool dark}) {
     final a = alpha(dark: dark);
-    return a == null ? color : color.withValues(alpha: a);
+    return a == null ? color : tone(color).withValues(alpha: a);
+  }
+
+  /// [color] с насыщенностью и яркостью, настроенными для цветных и красных
+  /// кнопок; у остальных материалов — он сам.
+  Color tone(Color color) {
+    final (saturation, brightness) = switch (this) {
+      tinted => (GlassParam.colorSaturation, GlassParam.colorBrightness),
+      danger => (GlassParam.dangerSaturation, GlassParam.dangerBrightness),
+      _ => (null, null),
+    };
+    final s = saturation?.value ?? 1, b = brightness?.value ?? 1;
+    if (s == 1 && b == 1) return color;
+    final luma = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+    final c = [
+      for (final v in [color.r, color.g, color.b])
+        (luma + (v - luma) * s).clamp(0.0, 1.0),
+    ];
+    // ярче — сначала в том же тоне, а когда канал полон, светлее
+    final top = c.reduce(math.max);
+    final gain = top <= 0 ? 1.0 : math.min(b, math.max(1.0, 1 / top));
+    final white = gain <= 0 ? 0.0 : ((b / gain - 1) * 0.5).clamp(0.0, 1.0);
+    final [r, g, l] = [
+      for (final v in c) ui.lerpDouble(v * gain, 1, white)!.clamp(0.0, 1.0),
+    ];
+    return Color.from(alpha: color.a, red: r, green: g, blue: l);
   }
 
   /// Размытие под элементом; [large] — насколько он крупный ([sizeOf]).
@@ -76,16 +102,26 @@ enum GlassMaterial {
   }
 }
 
-/// Общий снимок фона для соседних элементов: линзы плавающих кнопок берут
-/// его один раз за кадр, а не каждая свой, это заметно дешевле. Элементы
-/// группы не видят друг друга, а панели ([GlassCard]) в ней не место: после
-/// двух новых снимков Impeller затирает общий. Панель сама заводит группу
-/// для того, что на ней лежит.
+/// Общий снимок фона для соседних элементов: линзы берут его один раз за
+/// кадр, а не каждая свой. Каждый новый снимок — копия всего экрана, на
+/// телефоне это самая дорогая часть кадра. Элементы группы не видят друг
+/// друга; панель ([GlassCard]) сама заводит группу для того, что на ней лежит.
 class LensGroup extends StatefulWidget {
-  const LensGroup({super.key, this.onlyIfNone = false, required this.child});
+  const LensGroup({
+    super.key,
+    this.onlyIfNone = false,
+    this.floor = false,
+    required this.child,
+  });
 
   /// Не заводить новую, если группа уже есть.
   final bool onlyIfNone;
+
+  /// Группа всего экрана: её снимок берут и панели, так что стекло всего
+  /// интерфейса обходится одним снимком. Он делается там, где стоит
+  /// [LensFloor]. То, что ложится поверх другого стекла (выезжающая панель,
+  /// чат), оборачивается в обычную [LensGroup].
+  final bool floor;
   final Widget child;
 
   @override
@@ -102,17 +138,164 @@ class _LensGroupState extends State<LensGroup> {
   Widget build(BuildContext context) =>
       widget.onlyIfNone && _LensScope.of(context) != null
       ? widget.child
-      : _LensScope(id: _id, child: widget.child);
+      : _LensScope(id: _id, floor: widget.floor, child: widget.child);
+}
+
+/// [LensGroup] для части интерфейса, внутри которой элементы не перекрывают
+/// друг друга: если выше есть группа экрана, берётся она.
+class LensPart extends StatelessWidget {
+  const LensPart({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      _LensScope.of(context)?.floor ?? false ? child : LensGroup(child: child);
+}
+
+/// Здесь делается снимок для [LensGroup.floor]: сразу над холстом, под всем
+/// стеклом. Без этого его сделал бы первый элемент, а он может быть внутри
+/// слоя с прозрачностью, где холста не видно.
+class LensFloor extends StatelessWidget {
+  const LensFloor({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: GlassTuning.instance,
+    builder: (context, _) {
+      final scope = _LensScope.of(context);
+      return scope == null ||
+              !scope.floor ||
+              GlassParam.shareBackdrop.value < 0.5 ||
+              !LiquidGlassShader.isSupported
+          ? const SizedBox.shrink()
+          : SizedBox.square(dimension: 1, child: _FloorBox(scope.id));
+    },
+  );
+}
+
+class _FloorBox extends LeafRenderObjectWidget {
+  const _FloorBox(this.id);
+  final int id;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderFloor(id);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderFloor r) {
+    if (r.id == id) return;
+    r
+      ..id = id
+      ..markNeedsPaint();
+  }
+}
+
+class _RenderFloor extends RenderBox {
+  _RenderFloor(this.id);
+  int id;
+  final _clip = LayerHandle<ClipRectLayer>();
+  final _blur = LayerHandle<_BlurLayer>();
+
+  @override
+  bool get sizedByParent => true;
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.smallest;
+  @override
+  bool get isRepaintBoundary => true;
+  @override
+  bool get alwaysNeedsCompositing => true;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final blur = (_blur.layer ??= _BlurLayer())
+      ..sigma = 0.1
+      ..backdropId = id;
+    _clip.layer = context.pushClipRect(
+      true,
+      offset,
+      Offset.zero & size,
+      (ctx, o) => ctx.pushLayer(blur, (_, _) {}, o),
+      oldLayer: _clip.layer,
+    );
+  }
+
+  @override
+  void dispose() {
+    _clip.layer = null;
+    _blur.layer = null;
+    super.dispose();
+  }
+}
+
+/// Снимок фона, сделанный в этом кадре.
+class _Shot {
+  _Shot(this.engineId, this.at, {this.blur = 0, this.full = false});
+
+  /// Номер снимка для движка.
+  final int engineId;
+
+  /// Сколько снимков уже было, когда его сделали.
+  final int at;
+
+  /// Размытие панели, которого в снимке нет.
+  final double blur;
+
+  /// Снимок сделан позже панели: её заливка в нём уже есть.
+  final bool full;
+}
+
+/// Учёт снимков кадра, в порядке рисования. Impeller рисует на двух
+/// поверхностях по очереди, и следующий же снимок может затереть общий
+/// прежний, поэтому после него группе нужен новый.
+abstract final class _Shots {
+  static final _byId = <int, _Shot>{};
+  static final _times = <int, int>{};
+  static int _count = 0;
+  static bool _queued = false;
+
+  /// Сколько снимков было в последнем кадре.
+  static int last = 0;
+
+  static void _touch() {
+    if (_queued) return;
+    _queued = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      last = _count;
+      _queued = false;
+      _count = 0;
+      _byId.clear();
+      _times.clear();
+    });
+  }
+
+  /// Снимок, которым никто больше не воспользуется.
+  static void single() {
+    _touch();
+    _count++;
+  }
+
+  static _Shot take(int id) {
+    _touch();
+    final old = _byId[id];
+    if (old != null && old.at == _count) return old;
+    final n = _times[id] = (_times[id] ?? -1) + 1;
+    return _byId[id] = _Shot(id + (n << 32), ++_count, full: old != null);
+  }
+
+  /// Тому, что лежит на панели [id], достаётся снимок [shot].
+  static void lend(int id, _Shot shot, double blur) =>
+      _byId[id] = _Shot(shot.engineId, shot.at, blur: blur);
 }
 
 class _LensScope extends InheritedWidget {
   const _LensScope({
     required this.id,
+    this.floor = false,
     this.under = const Color(0x00000000),
     this.underDark = true,
     required super.child,
   });
   final int id;
+  final bool floor;
 
   /// Заливка панели, на которой лежит группа. Снимок сделан до неё, поэтому
   /// линза элемента добавляет её сама.
@@ -124,7 +307,10 @@ class _LensScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_LensScope old) =>
-      old.id != id || old.under != under || old.underDark != underDark;
+      old.id != id ||
+      old.floor != floor ||
+      old.under != under ||
+      old.underDark != underDark;
 }
 
 /// Скруглённый прямоугольник из двух цветов, в координатах стекла над ним:
@@ -208,6 +394,7 @@ class LiquidSurface extends StatefulWidget {
     this.blur,
     this.floating,
     this.plain = false,
+    this.melts = true,
     this.duration = const Duration(milliseconds: 180),
   });
 
@@ -257,6 +444,10 @@ class LiquidSurface extends StatefulWidget {
 
   /// Лёгкий режим: ровная заливка и рамка, без шейдеров.
   final bool plain;
+
+  /// Сливаться с краем прокрутки ([EdgeMelt], [MeltEdges]). false — для
+  /// кромки, наложенной на чужое содержимое.
+  final bool melts;
   final Duration duration;
 
   @override
@@ -328,7 +519,9 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
       Color.from(alpha: glint.clamp(0.0, 1.0), red: 1, green: 1, blue: 1),
       w.halo == null
           ? const Color(0x00000000)
-          : w.halo!.withValues(alpha: w.halo!.a * GlassParam.halo.value),
+          : w.material
+                .tone(w.halo!)
+                .withValues(alpha: w.halo!.a * GlassParam.halo.value),
       shadow.withValues(
         alpha: (shadow.a * GlassParam.shadow.value).clamp(0.0, 1.0),
       ),
@@ -336,8 +529,11 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
     final share = GlassParam.shareBackdrop.value >= 0.5;
     final large = w.material.isLarge;
     final outer = _LensScope.of(context);
-    // панель на панели берёт её снимок, остальные панели — свой
-    final scope = large && (outer?.under.a ?? 0) == 0 ? null : outer;
+    // панель берёт снимок экрана или панели под ней, иначе делает свой
+    final scope =
+        large && !(outer?.floor ?? false) && (outer?.under.a ?? 0) == 0
+        ? null
+        : outer;
     // на панели фон уже размыт
     final onPanel = scope != null && scope.under.a > 0;
     final content = large && lens && share
@@ -364,7 +560,8 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
           haloBlur: w.haloBlur,
           shadowBlur: w.shadowBlur,
           shadowOffset: w.shadowOffset,
-          blur: w.blur ?? (onPanel && share ? 0 : null),
+          blur: w.blur,
+          onPanel: onPanel && share,
           // цветному стеклу и панелям — тон; мелкое само меняет светлоту
           tone: (w.material.isLarge ? 1 : 0.5) * presence,
           presence: presence,
@@ -377,6 +574,7 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
               w.blur != 0 &&
               (w.floating ?? w.material.isLarge),
           plain: w.plain,
+          melts: w.melts,
           still: still,
           pixel: 1 / (MediaQuery.maybeDevicePixelRatioOf(context) ?? 1),
           backdropId: share ? scope?.id : null,
@@ -406,11 +604,13 @@ class _Spec {
     required this.shadowBlur,
     required this.shadowOffset,
     required this.blur,
+    required this.onPanel,
     required this.tone,
     required this.presence,
     required this.lens,
     required this.blurOnly,
     required this.plain,
+    required this.melts,
     required this.still,
     required this.pixel,
     required this.backdropId,
@@ -427,7 +627,10 @@ class _Spec {
 
   /// null — от размера элемента.
   final double? shadowBlur, shadowOffset, blur;
-  final bool dark, lens, blurOnly, plain, still;
+  final bool dark, lens, blurOnly, plain, melts, still;
+
+  /// Лежит на панели и берёт её снимок.
+  final bool onPanel;
   final int? backdropId, ownId;
   final Color under;
   final bool underDark;
@@ -447,11 +650,13 @@ class _Spec {
     shadowBlur,
     shadowOffset, //
     blur,
+    onPanel,
     tone,
     presence,
     lens,
     blurOnly,
     plain,
+    melts,
     still,
     pixel,
     backdropId,
@@ -511,9 +716,16 @@ typedef GlassShape = ({
 
   /// Слияние: 0 — целый элемент, 1 — ушёл в стенку.
   double melt,
+
+  /// Сливается с верхним или нижним краем, а не с левым или правым.
+  bool vertical,
 });
 
 class RenderLiquidSurface extends RenderProxyBox {
+  /// Снимков фона в последнем кадре.
+  @visibleForTesting
+  static int get debugSnapshots => _Shots.last;
+
   RenderLiquidSurface._(this._look, ui.FragmentProgram? program, this.route) {
     _program = program;
   }
@@ -538,7 +750,7 @@ class RenderLiquidSurface extends RenderProxyBox {
   }
 
   Object? route;
-  RenderEdgeMelt? _melt;
+  MeltHost? _melt;
   double _glowNow = 0;
   final _lens = LayerHandle<_LensLayer>();
   final _clip = LayerHandle<ClipRectLayer>();
@@ -559,10 +771,9 @@ class RenderLiquidSurface extends RenderProxyBox {
   double get _shadowBlur => _look.shadowBlur ?? 10 + 14 * _large;
   double get _shadowOffset => _look.shadowOffset ?? 2 + 4 * _large;
 
-  /// Снимок панели достаётся тому, что на ней лежит, поэтому её размытие
-  /// должно попасть в него: только отдельным фильтром.
-  bool _isWide(double blur) =>
-      blur > _Spec.softLimit || (_look.ownId != null && blur > 0);
+  /// Отдельный фильтр — это ещё один снимок, поэтому на панели, где фон уже
+  /// размыт, его нет.
+  bool _isWide(double blur) => blur > _Spec.softLimit && !_look.onPanel;
 
   /// Ширина линзы, размытие и тень сейчас.
   @visibleForTesting
@@ -591,10 +802,14 @@ class RenderLiquidSurface extends RenderProxyBox {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    for (RenderObject? n = parent; n != null; n = n.parent) {
-      if (n is RenderEdgeMelt) {
-        _melt = n..surfaceAttached(this);
-        break;
+    if (_look.melts) {
+      for (RenderObject? n = parent; n != null; n = n.parent) {
+        // на другом стекле: сливается оно, вместе со всем, что на нём
+        if (n is RenderLiquidSurface && n._look.melts) break;
+        if (n case final MeltHost host) {
+          _melt = host..surfaceAttached(this);
+          break;
+        }
       }
     }
     GlassLight.instance.tilt.addListener(_onTilt);
@@ -657,7 +872,14 @@ class RenderLiquidSurface extends RenderProxyBox {
       wallRadius: 0,
       blend: 0,
       melt: 0,
+      vertical: false,
     );
+  }
+
+  /// Сколько своего материала осталось у капли: дальше она — часть стенки.
+  static double _keep(GlassShape s) {
+    final x = ((s.melt - 0.3) / 0.7).clamp(0.0, 1.0);
+    return 1 - x * x * (3 - 2 * x);
   }
 
   @override
@@ -697,15 +919,19 @@ class RenderLiquidSurface extends RenderProxyBox {
       _fade.layer = null;
       return;
     }
-    final seen = s.side < 0
-        ? Rect.fromLTRB(s.wall.left, 0, s.rect.right, 0)
-        : Rect.fromLTRB(s.rect.left, 0, s.wall.right, 0);
+    final a = s.vertical ? s.wall.top : s.wall.left;
+    final b = s.vertical ? s.wall.bottom : s.wall.right;
+    final near = s.vertical ? s.rect.top : s.rect.left;
+    final far = s.vertical ? s.rect.bottom : s.rect.right;
+    final middle = s.side < 0 ? (a + far) / 2 : (near + b) / 2;
     final scale = 1 - s.melt;
     final c = size.center(Offset.zero);
-    final to = Offset(
-      Offset.lerp(c, seen.center, math.min(1, s.melt * 3))!.dx,
-      c.dy,
-    );
+    final at = ui.lerpDouble(
+      s.vertical ? c.dy : c.dx,
+      middle,
+      math.min(1, s.melt * 3),
+    )!;
+    final to = s.vertical ? Offset(c.dx, at) : Offset(at, c.dy);
     _fade.layer = context.pushOpacity(
       offset,
       alpha,
@@ -763,6 +989,7 @@ class RenderLiquidSurface extends RenderProxyBox {
         ..bevel = _bevel
         ..blur = wide ? 0 : sigma
         ..wide = wide
+        ..keep = _keep(s)
         ..shape = s
         ..offset = offset;
       _clip.layer = context.pushClipRect(
@@ -779,7 +1006,7 @@ class RenderLiquidSurface extends RenderProxyBox {
   }
 
   void _paintMaterial(Canvas canvas, Offset offset, GlassShape s) {
-    final l = _look.look;
+    final l = s.melt == 0 ? _look.look : _look.look.faded(_keep(s));
     final shader = _shader;
     if (shader == null) {
       // шейдера ещё нет или лёгкий режим
@@ -826,7 +1053,7 @@ class RenderLiquidSurface extends RenderProxyBox {
     f(wall.width);
     f(wall.height);
     f(s.wallRadius);
-    f(s.blend);
+    f(s.vertical ? -s.blend : s.blend);
     f(math.cos(angle));
     f(math.sin(angle));
     f(GlassParam.glintOpposite.value);
@@ -871,6 +1098,7 @@ class RenderLiquidSurface extends RenderProxyBox {
 class _LensLayer extends ContainerLayer {
   late _Spec spec;
   late GlassShape shape;
+  double keep = 1;
   double bevel = 0, blur = 0;
   bool wide = false;
   Offset offset = Offset.zero;
@@ -914,6 +1142,26 @@ class _LensLayer extends ContainerLayer {
         ? Rect.zero
         : MatrixUtils.transformRect(m, shape.wall.shift(offset));
     final dark = spec.dark;
+    // Чей снимок: общий, свой с номером для тех, кто лежит на этой панели,
+    // или ничей. После своего размытия — всегда новый.
+    final own = spec.ownId, from = wide ? null : spec.backdropId;
+    _Shot? shot;
+    if (from != null) {
+      shot = _Shots.take(from);
+    } else if (own != null) {
+      shot = _Shots.take(own);
+    } else {
+      _Shots.single();
+    }
+    if (own != null) _Shots.lend(own, shot!, blur);
+    // в снимке под панелью нет её размытия и заливки: добавляет линза
+    final bare = spec.onPanel && !shot!.full;
+    final below = bare ? shot.blur : 0.0;
+    final soft = math.min(
+      math.sqrt(blur * blur + below * below),
+      math.max(blur, _Spec.softLimit),
+    );
+    final under = bare ? spec.under : const Color(0x00000000);
     double q(double v) => (v * 8).roundToDouble() / 8;
     final key = <double>[
       q(r.left),
@@ -929,18 +1177,15 @@ class _LensLayer extends ContainerLayer {
       q(wall.width),
       q(wall.height),
       q(shape.wallRadius * scale),
-      q(shape.blend * scale),
-      // у стекла на панели насыщенность добавляет уже панель
-      spec.under.a > 0
-          ? 1
-          : 1 + (GlassParam.lensSaturation.value - 1) * spec.presence,
+      q(shape.blend * scale) * (shape.vertical ? -1 : 1),
+      1 + (GlassParam.lensSaturation.value - 1) * spec.presence,
       dark ? GlassParam.toneDark.value * spec.tone : 0,
       dark ? 0 : GlassParam.toneLight.value * spec.tone,
-      q(blur * scale),
-      spec.under.r,
-      spec.under.g,
-      spec.under.b,
-      spec.under.a,
+      q(soft * scale),
+      under.r,
+      under.g,
+      under.b,
+      under.a,
       GlassParam.lensSaturation.value,
       spec.underDark ? GlassParam.toneDark.value : 0,
       spec.underDark ? 0 : GlassParam.toneLight.value,
@@ -953,6 +1198,7 @@ class _LensLayer extends ContainerLayer {
         for (final c in [u.left, u.right]) ...[c.r, c.g, c.b, c.a],
       ] else
         for (var i = 0; i < 14; i++) 0,
+      keep,
     ];
     if (_filter == null || !listEquals(key, _key)) {
       _key = key;
@@ -967,9 +1213,7 @@ class _LensLayer extends ContainerLayer {
     engineLayer = builder.pushBackdropFilter(
       _filter!,
       oldLayer: engineLayer as ui.BackdropFilterEngineLayer?,
-      // после своего размытия — новый снимок, он же достаётся тому, что
-      // лежит на панели
-      backdropId: spec.ownId ?? (wide ? null : spec.backdropId),
+      backdropId: shot?.engineId,
     );
     addChildrenToScene(builder);
     builder.pop();
@@ -986,22 +1230,22 @@ class _BlurLayer extends ContainerLayer {
     if (v == _sigma && _filter != null) return;
     _sigma = v;
     _filter = ui.ImageFilter.blur(sigmaX: v, sigmaY: v);
-    markNeedsAddToScene();
   }
 
-  int? _backdropId;
-  set backdropId(int? v) {
-    if (v == _backdropId) return;
-    _backdropId = v;
-    markNeedsAddToScene();
-  }
+  int? backdropId;
+
+  /// Порядок снимков считается заново в каждом кадре ([_Shots]).
+  @override
+  bool get alwaysNeedsAddToScene => true;
 
   @override
   void addToScene(ui.SceneBuilder builder) {
+    final id = backdropId;
+    if (id == null) _Shots.single();
     engineLayer = builder.pushBackdropFilter(
       _filter!,
       oldLayer: engineLayer as ui.BackdropFilterEngineLayer?,
-      backdropId: _backdropId,
+      backdropId: id == null ? null : _Shots.take(id).engineId,
     );
     addChildrenToScene(builder);
     builder.pop();
