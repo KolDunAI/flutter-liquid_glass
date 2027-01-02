@@ -125,7 +125,7 @@ MaterialApp(
 | `lib/src/palette.dart` | `GlassPalette` (light/dark + overlay), `Dims`, `Motion`, `WidthClass`, `SemanticColors` |
 | `lib/src/app_theme.dart` | `buildTheme(palette)`, `GrainTexture` |
 | `lib/src/glass.dart` | `GlassScope`, `GlassBackdrop`, `GlassCard`, `GlassButton`, `GlassSegmented`, `GlassBackground` (aurora), `StaggerIn`, `PanelLabel` |
-| `lib/src/glass_dialog.dart` | `GlassDialog`, `showGlassMenu`, `GlassMenuItem` |
+| `lib/src/glass_dialog.dart` | `GlassDialog` (перетаскивается за заголовок, `draggable`), `showGlassMenu`, `GlassMenuItem` |
 | `lib/src/liquid_surface.dart` + `shaders/liquid_glass.frag` (линза) и `shaders/glass_material.frag` (материал) | `LiquidSurface`: одно стекло, из которого сделано всё остальное. Линза искажает фон у кромки, материал рисует заливку, объём, два блика, свечение от касания, тень и ореол. `GlassMaterial` задаёт вид (кнопка, цветное, карточка, диалог, прозрачное). `LensGroup` — общий снимок фона для соседних кнопок |
 | `lib/src/liquid_glass.dart` | `LiquidGlassBackdrop`: линза отдельно от материала, загрузка шейдера; на Skia вместо линзы обычное размытие |
 | `lib/src/glass_rim.dart` | `GlassRim`: только кромка с бликами поверх непрозрачного содержимого (миниатюра, образец цвета) |
