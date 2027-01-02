@@ -16,6 +16,15 @@ class _Mark extends StatelessWidget {
 
 Widget _mark(double size, Color color) => _Mark(size);
 
+class _Count extends CustomPainter {
+  _Count(this.onPaint);
+  final VoidCallback onPaint;
+  @override
+  void paint(Canvas canvas, Size size) => onPaint();
+  @override
+  bool shouldRepaint(_Count old) => false;
+}
+
 void main() {
   testWidgets('a button, a segment and a menu row draw the app icon', (
     t,
@@ -101,6 +110,49 @@ void main() {
       final face = find.byType(GlassRim);
       expect(t.getRect(face).width, moreOrLessEquals(width, epsilon: 0.1));
     }
+  });
+
+  testWidgets('the rim of a card moves without repainting what it covers', (
+    t,
+  ) async {
+    var under = 0, inside = 0;
+    await t.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(GlassPalette.dark),
+        home: MagneticPointerHost(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: CustomPaint(painter: _Count(() => under++)),
+              ),
+              Center(
+                child: SizedBox(
+                  width: 200,
+                  height: 100,
+                  child: GlassCard(
+                    rim: true,
+                    child: CustomPaint(painter: _Count(() => inside++)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await t.pumpAndSettle();
+    under = inside = 0;
+    final rim = find.byType(GlassRim);
+    final before = GlassLight.instance.angle.value;
+    GlassLight.instance.angle.value = before + 1;
+    addTearDown(() => GlassLight.instance.angle.value = before);
+    expect(t.binding.hasScheduledFrame, isTrue);
+    await t.pump();
+    expect(rim, findsOneWidget);
+    expect((under, inside), (0, 0));
   });
 
   testWidgets('a passthrough card stretches its content', (t) async {

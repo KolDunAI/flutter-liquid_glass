@@ -122,6 +122,7 @@ class GlassCard extends StatelessWidget {
     this.tint,
     this.blur = true,
     this.fit = StackFit.loose,
+    this.rim = false,
   });
 
   final Widget child;
@@ -137,6 +138,11 @@ class GlassCard extends StatelessWidget {
   /// Как размеры карточки передаются содержимому. `passthrough` — как у
   /// обычного контейнера: заданная снаружи ширина растягивает содержимое.
   final StackFit fit;
+
+  /// Кромка с бликом, как у кнопок ([GlassRim]), вместо ровной рамки.
+  /// Рисуется своим слоем: блик не перерисовывает ни содержимое карточки,
+  /// ни то, что под ней.
+  final bool rim;
 
   @override
   Widget build(BuildContext context) {
@@ -185,10 +191,12 @@ class GlassCard extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: [Color.alphaBlend(p.glassHighlight, fill), fill, fill],
         ),
-        border: Border.all(
-          color: tint?.withValues(alpha: 0.55) ?? p.glassBorder,
-          width: tint != null ? 1.4 : 1,
-        ),
+        border: rim
+            ? null
+            : Border.all(
+                color: tint?.withValues(alpha: 0.55) ?? p.glassBorder,
+                width: tint != null ? 1.4 : 1,
+              ),
       ),
       foregroundDecoration: BoxDecoration(
         borderRadius: br,
@@ -229,6 +237,26 @@ class GlassCard extends StatelessWidget {
             child: fillLayer,
           ),
         ),
+        if (rim)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: GlassRim(
+                  radius: radius,
+                  width: tint != null ? 1.4 : 1,
+                  color: tint?.withValues(alpha: 0.55) ?? p.glassBorder,
+                  // цветная рамка что-то значит (ошибка, выбор): не гаснет
+                  unlit: tint != null
+                      ? tint!.withValues(alpha: 0.55)
+                      : p.isDark
+                      ? null
+                      : p.text.withValues(alpha: 0.16),
+                  glint: p.isDark ? 0.75 : 1,
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
         Padding(
           padding: padding,
           child: RepaintBoundary(
