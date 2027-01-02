@@ -142,6 +142,15 @@ enum GlassParam {
     1,
   ),
 
+  inkThreshold(
+    GlassParamGroup.material,
+    'Dark below this backdrop brightness',
+    'Порог затемнения: яркость фона',
+    0,
+    100,
+    60,
+    '%',
+  ),
   fillButtonDark(
     GlassParamGroup.material,
     'Button fill, dark',
