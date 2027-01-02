@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'adaptive_ink.dart';
 import 'glass_tuning.dart';
 import 'palette.dart';
+import 'slide_select.dart';
 import 'liquid_glass.dart';
 import 'liquid_surface.dart';
 import 'magnetic_morph.dart';
@@ -117,7 +118,10 @@ class GlassBackdrop extends StatelessWidget {
 typedef GlassIconBuilder = Widget Function(double size, Color color);
 
 /// Стеклянная карточка по рецепту гайда 3.1.
-class GlassCard extends StatelessWidget {
+///
+/// Карточка, в которой всё скрыто (например, все кнопки недоступны),
+/// исчезает вместе с содержимым.
+class GlassCard extends StatefulWidget {
   const GlassCard({
     super.key,
     required this.child,
@@ -158,7 +162,9 @@ class GlassCard extends StatelessWidget {
   final double presence;
 
   @override
-  Widget build(BuildContext context) {
+  State<GlassCard> createState() => _GlassCardState();
+
+  Widget _build(BuildContext context, Widget child) {
     final p = GlassScope.paletteOf(context);
     final light = GlassScope.lightOf(context);
     final material = clear
@@ -237,11 +243,27 @@ class GlassCard extends StatelessWidget {
   }
 }
 
+class _GlassCardState extends State<GlassCard> {
+  final _content = EmptyProbeLink();
+
+  @override
+  Widget build(BuildContext context) => HideWhenEmpty(
+    probe: _content,
+    child: widget._build(
+      context,
+      EmptyProbe(link: _content, child: widget.child),
+    ),
+  );
+}
+
 /// Красный разрушительного действия.
 const kGlassDanger = Color(0xFFB3261E);
 
 /// Стеклянная кнопка: круглая (только иконка) или капсула (иконка + подпись).
 /// Фокус, hover, глянец, подсказка, семантика (гайд 3.2, 6.1, 6.2).
+///
+/// Без действия ([onPressed] и [onLongPress] — null) кнопки нет на экране:
+/// недоступное не показывается. [showDisabled] оставляет её приглушённой.
 class GlassButton extends StatefulWidget {
   const GlassButton({
     super.key,
@@ -271,6 +293,7 @@ class GlassButton extends StatefulWidget {
     this.labelOverflow = TextOverflow.ellipsis,
     this.blur,
     this.activeScale,
+    this.showDisabled = false,
   }) : assert(
          icon != null || iconBuilder != null || shape != null || glyph != null,
          'Кнопке нужен значок',
@@ -279,6 +302,9 @@ class GlassButton extends StatefulWidget {
   /// Размер выбранной кнопки; null — [GlassParam.pressScale]. Широкой капсуле в тесном ряду ставят 1:
   /// прибавка в 10 % ширины накрыла бы соседей.
   final double? activeScale;
+
+  /// Показывать ли кнопку, которую сейчас нельзя нажать.
+  final bool showDisabled;
 
   /// Размывать ли фон под кнопкой. null — по обычному правилу: [bare] или
   /// палитра поверх холста. Кнопке на уже размытой карточке передают false.
@@ -532,8 +558,28 @@ class _GlassButtonState extends State<GlassButton>
   static const dangerFill = kGlassDanger;
   static const dangerBorder = Color(0xFFE5534B);
 
+  /// На кнопку отвели нажатый указатель ([SlideSelect]).
+  bool _over = false;
+
   @override
   Widget build(BuildContext context) {
+    if (!_enabled) {
+      if (!widget.showDisabled && widget.onLongPress == null) {
+        return const SizedBox.shrink();
+      }
+      _over = false;
+      return _glass(context);
+    }
+    return SlideTarget(
+      onActivate: _activate,
+      builder: (context, over) {
+        _over = over;
+        return _glass(context);
+      },
+    );
+  }
+
+  Widget _glass(BuildContext context) {
     final p = GlassScope.paletteOf(context);
     final light = GlassScope.lightOf(context);
     // Цветное стекло тоже просвечивает, поэтому и на нём подпись темнеет
@@ -557,7 +603,7 @@ class _GlassButtonState extends State<GlassButton>
     if (widget.tint != null) {
       return (widget.tint!, GlassMaterial.tinted, on ? 1 : 0.4);
     }
-    if (on) return (p.activeFill, GlassMaterial.tinted, 1);
+    if (on || _over) return (p.activeFill, GlassMaterial.tinted, 1);
     return (
       p.glassFill,
       GlassMaterial.button,
@@ -579,7 +625,7 @@ class _GlassButtonState extends State<GlassButton>
     final iconSize = widget.small ? 18.0 : 20.0;
     final flatIcon = widget.flat && widget.label == null;
 
-    final hot = (_hover || _focus) && _enabled;
+    final hot = (_hover || _focus || _over) && _enabled;
     var (color, material, strength) = _colors(p);
     if (light) {
       color = Color.alphaBlend(color, _lightBacking(p));
@@ -676,7 +722,7 @@ class _GlassButtonState extends State<GlassButton>
         ? (p.activeFill, hot ? 1.0 : 0.75, 20.0)
         : _enabled && widget.danger
         ? (dangerBorder, hot ? 0.8 : 0.0, 14.0)
-        : (tint ?? p.activeFill, on && !light ? 1.0 : 0.0, 16.0);
+        : (tint ?? p.activeFill, (on || _over) && !light ? 1.0 : 0.0, 16.0);
     // размер — без анимации (твин между «по содержимому» и фиксированной
     // шириной даёт бесконечность); анимируются только цвета
     Widget face = LiquidSurface(
@@ -793,7 +839,7 @@ class _GlassButtonState extends State<GlassButton>
           // растянутая кнопка уже занимает всю ширину родителя: расти некуда
           scale: widget.active
               ? widget.activeScale ?? (widget.expand ? 1 : kGlassPressedScale)
-              : widget.pinnable && ppPressed && !widget.expand
+              : (_over || widget.pinnable && ppPressed) && !widget.expand
               ? kGlassPressedScale
               : 1.0,
           duration: Motion.quick,

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'edge_melt.dart' show MeltEdges;
 import 'liquid_surface.dart' show LensGroup, LensPart;
 import 'magnetic_dock.dart' show HitOnly;
+import 'slide_select.dart';
 
 /// Which screen edge a [StretchDock] hugs. Items stretch away from it.
 enum DockSide { left, right }
@@ -20,7 +21,11 @@ class StretchDockItem {
     this.open = false,
     this.inset = 0,
     this.stretch = true,
+    this.enabled = true,
   });
+
+  /// Недоступная кнопка в доке не показывается.
+  final bool enabled;
 
   /// Stretches toward the pointer. Plain action buttons (undo, cancel…)
   /// keep their size.
@@ -270,12 +275,17 @@ class _StretchDockState extends State<StretchDock> {
 
   @override
   Widget build(BuildContext context) {
-    final groups = widget.groups.where((g) => g.isNotEmpty).toList();
+    List<StretchDockItem> usable(List<StretchDockItem> items) => [
+      for (final it in items)
+        if (it.enabled) it,
+    ];
+    final groups = widget.groups.map(usable).where((g) => g.isNotEmpty);
+    final header = usable(widget.header), footer = usable(widget.footer);
     final ids = {
       for (final g in groups)
         for (final it in g) it.id,
-      for (final it in widget.header) it.id,
-      for (final it in widget.footer) it.id,
+      for (final it in header) it.id,
+      for (final it in footer) it.id,
     };
     _keys.removeWhere((id, _) => !ids.contains(id));
 
@@ -307,10 +317,10 @@ class _StretchDockState extends State<StretchDock> {
               ? CrossAxisAlignment.end
               : CrossAxisAlignment.start,
           children: [
-            if (widget.header.isNotEmpty) ...[
+            if (header.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: pad),
-                child: _group(widget.header, plainGaps(widget.header.length)),
+                child: _group(header, plainGaps(header.length)),
               ),
             ],
             if (body.isNotEmpty)
@@ -329,16 +339,20 @@ class _StretchDockState extends State<StretchDock> {
                   ),
                 ),
               ),
-            if (widget.footer.isNotEmpty) ...[
+            if (footer.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: pad),
-                child: _group(widget.footer, plainGaps(widget.footer.length)),
+                child: _group(footer, plainGaps(footer.length)),
               ),
             ],
           ],
         );
         // empty dock space passes touches to the canvas
-        return HitOnly(test: _onItem, child: column);
+        return HitOnly(
+          test: _onItem,
+          // нажать на одну кнопку и отвести к другой
+          child: SlideSelect(axis: Axis.vertical, child: column),
+        );
       },
     );
   }

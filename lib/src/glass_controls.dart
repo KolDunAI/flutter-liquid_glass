@@ -6,6 +6,7 @@ import 'glass_dialog.dart';
 import 'glass_rim.dart';
 import 'liquid_surface.dart';
 import 'palette.dart';
+import 'slide_select.dart';
 
 /// Стекло, на которое можно нажать: плитка, поле, строка. Общая основа
 /// остальных элементов этого файла.
@@ -42,7 +43,12 @@ class GlassTile extends StatelessWidget {
   final String? tooltip, semanticsLabel;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => enabled && onTap != null
+      ? SlideTarget(onActivate: onTap!, builder: _build)
+      : _build(context, false);
+
+  Widget _build(BuildContext context, bool over) {
+    final selected = this.selected || over;
     final p = GlassScope.paletteOf(context);
     final light = GlassScope.lightOf(context);
     final material = light
@@ -100,7 +106,7 @@ class GlassTile extends StatelessWidget {
     if (semanticsLabel != null) {
       tile = Semantics(
         button: onTap != null,
-        selected: selected,
+        selected: this.selected,
         enabled: enabled,
         label: semanticsLabel,
         child: tile,
@@ -110,7 +116,8 @@ class GlassTile extends StatelessWidget {
   }
 }
 
-/// Кнопка с одной подписью: действия диалога. [primary] — главное.
+/// Кнопка с одной подписью: действия диалога. [primary] — главное. Без
+/// действия ([onPressed] — null) не показывается.
 class GlassTextButton extends StatelessWidget {
   const GlassTextButton({
     super.key,
@@ -119,15 +126,20 @@ class GlassTextButton extends StatelessWidget {
     this.icon,
     this.primary = false,
     this.danger = false,
+    this.showDisabled = false,
   });
 
+  /// Показывать ли кнопку, которую сейчас нельзя нажать.
+  final bool showDisabled;
   final Widget child;
   final Widget? icon;
   final VoidCallback? onPressed;
   final bool primary, danger;
 
   @override
-  Widget build(BuildContext context) => Semantics(
+  Widget build(BuildContext context) => onPressed == null && !showDisabled
+      ? const SizedBox.shrink()
+      : Semantics(
     button: true,
     enabled: onPressed != null,
     child: ConstrainedBox(

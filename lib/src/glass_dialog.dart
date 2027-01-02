@@ -299,6 +299,12 @@ Future<T?> showGlassMenu<T>(
   double width = 248,
   bool rim = false,
 }) {
+  // недоступные пункты не показываются, меню без пунктов не открывается
+  items = [
+    for (final it in items)
+      if (it.enabled || it.value == null) it,
+  ];
+  if (!items.any((it) => it.enabled)) return Future.value();
   final palette = GlassScope.paletteOf(context);
   final light = GlassScope.lightOf(context);
   return showGeneralDialog<T>(
