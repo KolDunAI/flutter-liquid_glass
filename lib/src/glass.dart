@@ -1200,17 +1200,23 @@ class PanelLabel extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) {
-    final p = GlassScope.paletteOf(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
-      child: Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: p.textMuted,
+      // as wide as the words: the ink follows what is under them only
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        heightFactor: 1,
+        child: AdaptiveInk(
+          builder: (context, p) => Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: p.text,
+            ),
+          ),
         ),
       ),
     );
