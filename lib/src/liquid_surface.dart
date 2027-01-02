@@ -44,7 +44,7 @@ enum GlassMaterial {
     card =>
       dark ? GlassParam.fillCardDark.value : GlassParam.fillCardLight.value,
     dialog => GlassParam.fillDialog.value,
-    clear => GlassParam.fillDialog.value * 0.5,
+    clear => GlassParam.fillClear.value,
     raw => null,
   };
 
@@ -54,12 +54,26 @@ enum GlassMaterial {
     return a == null ? color : color.withValues(alpha: a);
   }
 
-  double get blur => switch (this) {
+  /// Размытие под элементом; [large] — насколько он крупный ([sizeOf]).
+  double blurFor(double large) => switch (this) {
+    // размер ни при чём: в меню из одной строки текст тоже должен читаться
     dialog => GlassParam.blurDialog.value,
-    card => GlassParam.blurCard.value,
-    clear => GlassParam.blurButton.value,
+    card => _between(GlassParam.blurButton, GlassParam.blurCard, large),
+    clear => _between(GlassParam.blurButton, GlassParam.blurClear, large),
     _ => GlassParam.blurButton.value,
   };
+
+  static double _between(GlassParam small, GlassParam big, double t) =>
+      ui.lerpDouble(small.value, big.value, t)!;
+
+  /// Крупное стекло толще мелкого: шире линза, сильнее размытие, глубже
+  /// тень. 0 — размер кнопки, 1 — панели, между ними плавно; решает короткая
+  /// сторона, а не то, какой это виджет.
+  static double sizeOf(Size size) {
+    final a = GlassParam.sizeSmall.value;
+    final b = math.max(a + 1, GlassParam.sizeLarge.value);
+    return ((size.shortestSide - a) / (b - a)).clamp(0.0, 1.0);
+  }
 }
 
 /// Общий снимок фона для соседних элементов: линзы плавающих кнопок берут
@@ -178,8 +192,8 @@ class LiquidSurface extends StatefulWidget {
     this.halo,
     this.haloBlur = 16,
     this.shadow,
-    this.shadowBlur = 10,
-    this.shadowOffset = 2,
+    this.shadowBlur,
+    this.shadowOffset,
     this.opacity = 1,
     this.glint = 1,
     this.lens = true,
@@ -208,7 +222,9 @@ class LiquidSurface extends StatefulWidget {
   final Color? halo;
   final double haloBlur;
   final Color? shadow;
-  final double shadowBlur, shadowOffset;
+
+  /// По умолчанию — от размера элемента.
+  final double? shadowBlur, shadowOffset;
 
   /// Ослабляет заливку и блики: невыбранная плоская кнопка, выключенная.
   final double opacity;
@@ -221,7 +237,7 @@ class LiquidSurface extends StatefulWidget {
   /// линза его не увидит (дорожка под кругом слайдера).
   final GlassUnderlay? underlay;
 
-  /// Размытие под стеклом; по умолчанию — от [material].
+  /// Размытие под стеклом; по умолчанию — от [material] и размера.
   final double? blur;
 
   /// Размывать ли фон там, где линзы нет (не Impeller). По умолчанию только
@@ -330,16 +346,12 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
           look: look,
           radius: w.radius,
           rimWidth: w.rimWidth ?? GlassParam.glintWidth.value,
-          bevel:
-              (w.material.isLarge
-                      ? GlassParam.lensBevelLarge
-                      : GlassParam.lensBevel)
-                  .value,
+          material: w.material,
           dark: w.dark,
           haloBlur: w.haloBlur,
           shadowBlur: w.shadowBlur,
           shadowOffset: w.shadowOffset,
-          blur: w.blur ?? (onPanel && share ? 0 : w.material.blur),
+          blur: w.blur ?? (onPanel && share ? 0 : null),
           // цветному стеклу и панелям — тон; мелкое само меняет светлоту
           tone: w.material.isLarge ? 1 : 0.5,
           lens: lens,
@@ -373,7 +385,7 @@ class _Spec {
     required this.look,
     required this.radius,
     required this.rimWidth,
-    required this.bevel,
+    required this.material,
     required this.dark,
     required this.haloBlur,
     required this.shadowBlur,
@@ -394,8 +406,11 @@ class _Spec {
   });
 
   final _Look look;
-  final double radius, rimWidth, bevel;
-  final double haloBlur, shadowBlur, shadowOffset, blur, tone, pixel;
+  final GlassMaterial material;
+  final double radius, rimWidth, haloBlur, tone, pixel;
+
+  /// null — от размера элемента.
+  final double? shadowBlur, shadowOffset, blur;
   final bool dark, lens, blurOnly, plain, still;
   final int? backdropId, ownId;
   final Color under;
@@ -405,10 +420,16 @@ class _Spec {
 
   /// Размытие шире этого — отдельным фильтром, а не в шейдере линзы.
   static const double softLimit = 3;
-  bool get wideBlur => blur > softLimit;
 
   List<Object?> get _all => [
-    look, radius, rimWidth, bevel, dark, haloBlur, shadowBlur, shadowOffset, //
+    look,
+    radius,
+    rimWidth,
+    material,
+    dark,
+    haloBlur,
+    shadowBlur,
+    shadowOffset, //
     blur,
     tone,
     lens,
@@ -509,6 +530,26 @@ class RenderLiquidSurface extends RenderProxyBox {
   final _fade = LayerHandle<OpacityLayer>();
 
   double get radius => _look.radius;
+
+  double get _large => GlassMaterial.sizeOf(size);
+  double get _bevel => ui.lerpDouble(
+    GlassParam.lensBevel.value,
+    GlassParam.lensBevelLarge.value,
+    _large,
+  )!;
+  double get _blurNow => _look.blur ?? _look.material.blurFor(_large);
+  double get _shadowBlur => _look.shadowBlur ?? 10 + 14 * _large;
+  double get _shadowOffset => _look.shadowOffset ?? 2 + 4 * _large;
+
+  /// Снимок панели достаётся тому, что на ней лежит, поэтому её размытие
+  /// должно попасть в него: только отдельным фильтром.
+  bool _isWide(double blur) =>
+      blur > _Spec.softLimit || (_look.ownId != null && blur > 0);
+
+  /// Ширина линзы, размытие и тень сейчас.
+  @visibleForTesting
+  ({double bevel, double blur, double shadow}) get debugDepth =>
+      (bevel: _bevel, blur: _blurNow, shadow: _shadowBlur);
 
   /// Ореол сейчас (0 — нет).
   @visibleForTesting
@@ -679,10 +720,12 @@ class RenderLiquidSurface extends RenderProxyBox {
   }
 
   void _paintBackdrop(PaintingContext context, Offset offset, GlassShape s) {
-    if (_look.blurOnly || (_look.lens && _look.wideBlur)) {
+    final sigma = _blurNow;
+    final wide = _isWide(sigma);
+    if (_look.blurOnly || (_look.lens && wide)) {
       final r = math.min(s.radius, s.rect.shortestSide / 2);
       final blur = (_blur.layer ??= _BlurLayer())
-        ..sigma = _look.blur
+        ..sigma = sigma
         ..backdropId = _look.backdropId;
       _clipR.layer = context.pushClipRRect(
         true,
@@ -699,6 +742,9 @@ class RenderLiquidSurface extends RenderProxyBox {
     if (_look.lens) {
       final layer = (_lens.layer ??= _LensLayer())
         ..spec = _look
+        ..bevel = _bevel
+        ..blur = wide ? 0 : sigma
+        ..wide = wide
         ..shape = s
         ..offset = offset;
       _clip.layer = context.pushClipRect(
@@ -754,7 +800,7 @@ class RenderLiquidSurface extends RenderProxyBox {
     f(rect.height);
     f(s.radius);
     f(_look.pixel);
-    f(math.min(_look.bevel, rect.shortestSide / 2));
+    f(math.min(_bevel, rect.shortestSide / 2));
     f(_look.rimWidth);
     final wall = s.wall.shift(offset);
     f(wall.left);
@@ -777,8 +823,8 @@ class RenderLiquidSurface extends RenderProxyBox {
     f(volume);
     f(volume * (_look.dark ? 0.8 : 0.3));
     color(l.shadow);
-    f(_look.shadowBlur);
-    f(_look.shadowOffset);
+    f(_shadowBlur);
+    f(_shadowOffset);
     color(l.halo);
     f(_look.haloBlur);
     final at = _glowNow > 0
@@ -794,7 +840,7 @@ class RenderLiquidSurface extends RenderProxyBox {
     }
     if (l.shadow.a > 0) {
       area = area.expandToInclude(
-        rect.inflate(_look.shadowBlur).shift(Offset(0, _look.shadowOffset)),
+        rect.inflate(_shadowBlur).shift(Offset(0, _shadowOffset)),
       );
     }
     canvas.drawRect(area, Paint()..shader = shader);
@@ -807,6 +853,8 @@ class RenderLiquidSurface extends RenderProxyBox {
 class _LensLayer extends ContainerLayer {
   late _Spec spec;
   late GlassShape shape;
+  double bevel = 0, blur = 0;
+  bool wide = false;
   Offset offset = Offset.zero;
 
   ui.FragmentShader? _shader;
@@ -841,7 +889,7 @@ class _LensLayer extends ContainerLayer {
     final scale = shape.rect.width <= 0 ? 1.0 : r.width / shape.rect.width;
     // ширина края и сила искажения — не больше, чем помещается в элемент
     final bevel = math.min(
-      spec.bevel,
+      this.bevel,
       math.max(1.0, shape.rect.shortestSide * 0.36),
     );
     final wall = shape.side == 0
@@ -868,7 +916,7 @@ class _LensLayer extends ContainerLayer {
       spec.under.a > 0 ? 1 : GlassParam.lensSaturation.value,
       dark ? GlassParam.toneDark.value * spec.tone : 0,
       dark ? 0 : GlassParam.toneLight.value * spec.tone,
-      spec.wideBlur ? 0 : q(spec.blur * scale),
+      q(blur * scale),
       spec.under.r,
       spec.under.g,
       spec.under.b,
@@ -901,7 +949,7 @@ class _LensLayer extends ContainerLayer {
       oldLayer: engineLayer as ui.BackdropFilterEngineLayer?,
       // после своего размытия — новый снимок, он же достаётся тому, что
       // лежит на панели
-      backdropId: spec.ownId ?? (spec.wideBlur ? null : spec.backdropId),
+      backdropId: spec.ownId ?? (wide ? null : spec.backdropId),
     );
     addChildrenToScene(builder);
     builder.pop();

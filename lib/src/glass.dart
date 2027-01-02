@@ -198,8 +198,6 @@ class GlassCard extends StatelessWidget {
       rim: tint?.withValues(alpha: 0.55),
       rimWidth: tint != null ? 1.4 : null,
       shadow: p.shadow,
-      shadowBlur: 24,
-      shadowOffset: 6,
       halo: glow ? p.glow.withValues(alpha: 1) : null,
       haloBlur: 28,
       lens: blur,
