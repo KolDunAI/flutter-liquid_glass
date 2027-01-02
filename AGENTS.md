@@ -126,10 +126,16 @@ MaterialApp(
 | `lib/src/app_theme.dart` | `buildTheme(palette)`, `GrainTexture` |
 | `lib/src/glass.dart` | `GlassScope`, `GlassBackdrop`, `GlassCard`, `GlassButton`, `GlassSegmented`, `GlassBackground` (aurora), `StaggerIn`, `PanelLabel` |
 | `lib/src/glass_dialog.dart` | `GlassDialog`, `showGlassMenu`, `GlassMenuItem` |
-| `lib/src/liquid_glass.dart` + `shaders/liquid_glass.frag` | `LiquidGlassBackdrop`: рефракция кромки + хроматическая кайма шейдером, движковый блюр поверх; Impeller-only, на Skia — blur-фолбэк |
+| `lib/src/liquid_surface.dart` + `shaders/liquid_glass.frag` (линза) и `shaders/glass_material.frag` (материал) | `LiquidSurface`: одно стекло, из которого сделано всё остальное. Линза искажает фон у кромки, материал рисует заливку, объём, два блика, свечение от касания, тень и ореол. `GlassMaterial` задаёт вид (кнопка, цветное, карточка, диалог, прозрачное). `LensGroup` — общий снимок фона для соседних кнопок |
+| `lib/src/liquid_glass.dart` | `LiquidGlassBackdrop`: линза отдельно от материала, загрузка шейдера; на Skia вместо линзы обычное размытие |
+| `lib/src/glass_rim.dart` | `GlassRim`: только кромка с бликами поверх непрозрачного содержимого (миниатюра, образец цвета) |
+| `lib/src/glass_light.dart` | `GlassLight`: общий свет. Блики стоят на месте и чуть поворачиваются от наклона телефона (`GlassLight.instance.enableTilt()` в `main`), палец их не двигает: касание зажигает стекло изнутри (`GlassGlow`) |
 | `lib/src/adaptive_ink.dart` | `AdaptiveBackdrop` (обернуть фон/холст под стеклом), `AdaptiveInk`: как в iOS, `GlassButton` над светлым фоном целиком светлая с тёмным текстом, над тёмным — наоборот (у `GlassSegmented` меняется текст), переход плавный; карточки и меню остаются в цвете темы; без `AdaptiveBackdrop` — цвета палитры |
 | `lib/src/magnetic_morph.dart` | `MagneticPointer` (один тикер на приложение), `MagneticPointerHost`, `MagneticMorph` (кнопка сдвигается к указателю и чуть растёт; контур не деформировать — клипы ломали hit-test) |
-| `lib/src/glass_slider.dart` | `GlassSlider`: стеклянный трек+ползунок, ползунок прилипает к указателю |
+| `lib/src/glass_slider.dart` | `GlassSlider`: стеклянная дорожка и стеклянный круг, сквозь который видны дорожка и фон; прилипает к указателю |
+| `lib/src/glass_controls.dart` | `GlassTile` (стекло, на которое нажимают), `GlassTextButton`, `GlassSwitch`, `GlassCheckbox`, `GlassChip`, `GlassTextField`, `GlassField`, `GlassDropdown`, `GlassSwatch`, `GlassProgress`, `glassSnackBar` |
+| `lib/src/glass_tuning.dart`, `lib/src/glass_tuning_panel.dart` | `GlassTuning`: все числа вида и движения стекла; `GlassTuningHost`/`GlassTuningPanel`: панель с ползунками |
+| `lib/src/edge_melt.dart` | `GlassScrollRow` (готовый ряд с горизонтальной прокруткой) и `EdgeMelt` (один блок в своём списке): блок упирается видимым краем в стенку с зазором, потом сжимается подпись, а когда остался кружок со значком, меняется форма и стекло каплей перетекает в стенку |
 | `lib/src/shape_icons.dart`, `editable_name.dart`, `scrub.dart` | иконки-фигуры, редактируемое имя, «скраб» чисел |
 
 ## Правила изменения библиотеки (важно для агентов)
@@ -138,10 +144,14 @@ MaterialApp(
    приложение-хост по чеклисту выше.
 2. Новый публичный файл — экспортировать из `lib/glass_ui.dart`.
    Новый ассет/шейдер — зарегистрировать в `flutter:`-секции `pubspec.yaml` пакета.
-3. Шейдер: индексы `setFloat` в Dart идут по порядку объявления юниформов
-   в `liquid_glass.frag` БЕЗ сэмплера; первый юниформ — `vec2 u_size`,
-   его выставляет движок. Ключ ассета: `packages/glass_ui/shaders/liquid_glass.frag`
-   (фолбэк на плоский ключ уже есть в загрузчике).
+3. Шейдеры: индексы `setFloat` идут по порядку юниформов БЕЗ сэмплера; у
+   `liquid_glass.frag` первый — `vec2 u_size`, его выставляет движок. Числа
+   кладёт `liquid_surface.dart`, порядок менять в обоих местах сразу. Функции
+   формы (`round_rect`, `shape`) в двух шейдерах должны совпадать. Координаты
+   в шейдере линзы — физические пиксели окна, а не элемента.
+   Новое число вида или движения — в `GlassParam`, оно само появится в панели.
+   Новый элемент управления собирать из `LiquidSurface`/`GlassTile`, а не из
+   `BoxDecoration`.
 4. Производительность: в покое ничего не анимируется (глобальный тикер
    остановлен, `MagneticMorph` возвращает чистый child). Не добавлять
    покадровых `setState` в виджетах; анимации — через `MagneticPointer.revision`.

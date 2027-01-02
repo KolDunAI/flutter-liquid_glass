@@ -28,5 +28,5 @@ dev_dependencies:
 
 flutter:
   shaders:
-    - shaders/glass_rim.frag
+    - shaders/glass_material.frag
     - shaders/liquid_glass.frag

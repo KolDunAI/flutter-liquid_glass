@@ -285,6 +285,8 @@ class Dims {
   // Сигмы размытия подложки (frosted glass, гайд 3.1/3.3/3.4).
   static const blurCard = 22.0;
   static const blurSolid = 18.0;
+  static const blurClear = 5.0;
+  static const clearFill = 0.45;
   static const blurOverlay = 16.0;
   static const blurChip = 12.0;
   static const blurButton = 6.0;

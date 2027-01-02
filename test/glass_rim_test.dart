@@ -13,7 +13,7 @@ void main() {
   final light = GlassLight.instance;
   final key = GlobalKey();
 
-  tearDown(() => light.angle.value = GlassLight.restAngle);
+  tearDown(() => light.tilt.value = 0);
 
   Future<void> show(
     WidgetTester tester, {
@@ -73,15 +73,15 @@ void main() {
   ) async {
     await show(tester);
     final alpha = sampler(tester);
-    const rest = GlassLight.restAngle;
-    expect(await alpha(rest), greaterThan(150));
-    expect(await alpha(rest + math.pi), greaterThan(150));
-    expect(await alpha(rest + math.pi / 2), lessThan(60));
+    final rest = GlassLight.restAngle;
+    expect(await alpha(rest), greaterThan(100));
+    expect(await alpha(rest + math.pi), greaterThan(100));
+    expect(await alpha(rest + math.pi / 2), lessThan(75));
 
-    light.angle.value = rest + math.pi / 2;
+    light.tilt.value = math.pi / 2;
     await tester.pump();
-    expect(await alpha(rest), lessThan(60));
-    expect(await alpha(rest + math.pi / 2), greaterThan(150));
+    expect(await alpha(rest), lessThan(75));
+    expect(await alpha(rest + math.pi / 2), greaterThan(100));
   });
 
   testWidgets('without shimmer the rim has one colour', (tester) async {
@@ -92,40 +92,37 @@ void main() {
     }
   });
 
-  testWidgets('glint turns to the finger and comes back', (tester) async {
+  testWidgets('the finger does not move the glint', (tester) async {
     await show(tester);
     final alpha = sampler(tester);
-    // across the resting light, so the finger has to turn it
-    const side = GlassLight.restAngle + math.pi / 2;
+    final side = GlassLight.restAngle + math.pi / 2;
     final before = await alpha(side);
     final finger = await tester.startGesture(
       tester.getCenter(find.byType(GlassRim)) + Offset.fromDirection(side, 30),
     );
-    for (var i = 0; i < 40; i++) {
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    expect(await alpha(side), greaterThan(150));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(light.angle, GlassLight.restAngle);
+    expect(await alpha(side), closeTo(before, 3));
     await finger.up();
     await tester.pumpAndSettle();
-    expect(await alpha(side), closeTo(before, 3));
   });
 
   testWidgets('reduced motion keeps the light still', (tester) async {
     await show(tester, still: true);
     final alpha = sampler(tester);
-    light.angle.value = GlassLight.restAngle + math.pi / 2;
+    light.tilt.value = math.pi / 2;
     await tester.pump();
-    expect(await alpha(GlassLight.restAngle), greaterThan(150));
+    expect(await alpha(GlassLight.restAngle), greaterThan(100));
   });
 
   test('tilt turns the light, tremor does not', () {
     light.applyGravity(0, 0);
-    final flat = light.angle.value;
+    final flat = light.angle;
     light.applyGravity(0.05, 0.05);
-    expect(light.angle.value, flat);
+    expect(light.angle, flat);
     for (var i = 0; i < 40; i++) {
       light.applyGravity(5, 0);
     }
-    expect(light.angle.value, greaterThan(flat + 0.5));
+    expect(light.angle, greaterThan(flat + 0.2));
   });
 }

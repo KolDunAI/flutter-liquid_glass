@@ -17,6 +17,7 @@ class GlassDialog extends StatelessWidget {
     this.maxWidth = 460,
     this.scrollable = true,
     this.rim = false,
+    this.clear = false,
     // совместимость с AlertDialog: игнорируются
     this.backgroundColor,
   });
@@ -34,6 +35,9 @@ class GlassDialog extends StatelessWidget {
 
   /// Кромка с бликом, см. [GlassCard.rim].
   final bool rim;
+
+  /// Прозрачное стекло: сквозь диалог видно то, что он меняет.
+  final bool clear;
   final Color? backgroundColor;
 
   @override
@@ -80,7 +84,7 @@ class GlassDialog extends StatelessWidget {
               // второй фильтр поверх только утяжелял бы картинку.
               child: GlassCard(
                 solid: true,
-                rim: rim,
+                clear: clear,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 child: IconTheme.merge(
                   data: IconThemeData(color: p.text),
@@ -208,7 +212,6 @@ Future<T?> showGlassMenu<T>(
                 // Размытие подложки делает сам solid-GlassCard (σ18).
                 child: GlassCard(
                   solid: true,
-                  rim: rim,
                   radius: 18,
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Scrollbar(

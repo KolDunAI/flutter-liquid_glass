@@ -1,3 +1,4 @@
+// ignore_for_file: invalid_use_of_protected_member
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glass_ui/glass_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -83,10 +84,12 @@ void main() {
         ),
       ),
     );
+    bool filtered() =>
+        t.renderObject(find.byType(LiquidSurface)).alwaysNeedsCompositing;
     await t.pumpWidget(button(null));
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(filtered(), isTrue);
     await t.pumpWidget(button(false));
-    expect(find.byType(BackdropFilter), findsNothing);
+    expect(filtered(), isFalse);
   });
 
   testWidgets('a wide active button keeps its size with activeScale: 1', (
@@ -107,7 +110,7 @@ void main() {
           ),
         ),
       );
-      final face = find.byType(GlassRim);
+      final face = find.byType(LiquidSurface);
       expect(t.getRect(face).width, moreOrLessEquals(width, epsilon: 0.1));
     }
   });
@@ -145,13 +148,10 @@ void main() {
     );
     await t.pumpAndSettle();
     under = inside = 0;
-    final rim = find.byType(GlassRim);
-    final before = GlassLight.instance.angle.value;
-    GlassLight.instance.angle.value = before + 1;
-    addTearDown(() => GlassLight.instance.angle.value = before);
+    final tilt = GlassLight.instance.tilt..value = 1;
+    addTearDown(() => tilt.value = 0);
     expect(t.binding.hasScheduledFrame, isTrue);
     await t.pump();
-    expect(rim, findsOneWidget);
     expect((under, inside), (0, 0));
   });
 

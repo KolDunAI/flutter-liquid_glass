@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show ValueListenable, mapEquals;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'liquid_surface.dart' show LensGroup;
 import 'magnetic_dock.dart' show HitOnly;
 
 /// Which screen edge a [StretchDock] hugs. Items stretch away from it.
@@ -64,6 +65,7 @@ class StretchDock extends StatefulWidget {
     this.overhang,
     this.overhangOf,
     this.overhangWidth,
+    this.endPadding = 14,
   });
 
   final List<List<StretchDockItem>> groups;
@@ -87,6 +89,9 @@ class StretchDock extends StatefulWidget {
 
   /// Width of the [overhang]; defaults to `grow - 6`.
   final double? overhangWidth;
+
+  /// Space below the last item at the end of the scroll.
+  final double endPadding;
 
   @override
   State<StretchDock> createState() => _StretchDockState();
@@ -173,7 +178,11 @@ class _StretchDockState extends State<StretchDock> {
           r.top < over.bottom) {
         continue;
       }
-      final n = _near(r, at);
+      // a fully open item stays open while the pointer is anywhere on it
+      // (its far end can be out of reach of the magnification)
+      final n = _t[e.key] == 1 && r.contains(at)
+          ? (fx: 1.0, dy: (at.dy - r.center.dy).abs())
+          : _near(r, at);
       if (n != null) near[e.key] = n;
     }
     if (near.isEmpty) return const {};
@@ -216,6 +225,10 @@ class _StretchDockState extends State<StretchDock> {
     }
     return false;
   }
+
+  // у каждой части свой снимок фона: панель (overhang) — последняя в средней
+  Widget _group(List<StretchDockItem> items, List<double> gaps) =>
+      LensGroup(child: _flow(items, gaps));
 
   Widget _flow(List<StretchDockItem> items, List<double> gaps) {
     final overIdx = widget.overhang == null
@@ -278,7 +291,7 @@ class _StretchDockState extends State<StretchDock> {
             if (widget.header.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: pad),
-                child: _flow(widget.header, plainGaps(widget.header.length)),
+                child: _group(widget.header, plainGaps(widget.header.length)),
               ),
             ],
             if (body.isNotEmpty)
@@ -286,17 +299,19 @@ class _StretchDockState extends State<StretchDock> {
                 child: SingleChildScrollView(
                   physics: const ClampingScrollPhysics(),
                   clipBehavior: Clip.hardEdge,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: pad,
-                    vertical: 14,
+                  padding: EdgeInsets.fromLTRB(
+                    pad,
+                    14,
+                    pad,
+                    widget.endPadding,
                   ),
-                  child: _flow(body, gaps),
+                  child: _group(body, gaps),
                 ),
               ),
             if (widget.footer.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: pad),
-                child: _flow(widget.footer, plainGaps(widget.footer.length)),
+                child: _group(widget.footer, plainGaps(widget.footer.length)),
               ),
             ],
           ],
